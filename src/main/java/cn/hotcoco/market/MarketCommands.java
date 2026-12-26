@@ -32,6 +32,7 @@ final class MarketCommands extends Menu implements HotcocoCommand {
                 .build(),
             player("auction", "浏览限时拍卖").build(), player("shops", "浏览商铺街").build(),
             player("shop", "开店、改名与邀请合伙人").build(), player("me", "个人资料和收款提醒").build(),
+            player("center", "个人中心、寄售、领取和交易记录").build(),
             player("mine", "管理我的在售商品").build(), player("pickup", "领取成交或退回的物品").build(),
             player("history", "查询消费或出售记录").arguments("[buy|sell] [关键词]").example("sell 钻石").build(),
             admin("admin", "市场管理面板").when(Player.class::isInstance).build(),
@@ -77,6 +78,7 @@ final class MarketCommands extends Menu implements HotcocoCommand {
                 case "sell" -> app.trade.sell(p);
                 case "shop" -> app.stores.manage(p);
                 case "shops" -> app.stores.directory(p);
+                case "center" -> app.personal.center(p);
                 case "me" -> app.personal.profile(p);
                 case "mine" -> app.browse.show(p, Query.of(View.MINE));
                 case "pickup" -> app.browse.show(p, Query.of(View.PICKUP));

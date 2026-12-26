@@ -1,6 +1,6 @@
 package cn.hotcoco.market;
 
-import cn.hotcoco.api.text.Gradient;
+import net.kyori.adventure.text.Component;
 import cn.hotcoco.api.ui.*;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -22,7 +22,7 @@ abstract class Menu {
     void home(Player player) { app.browse.home(player); }
     static UiButton.Builder icon(Material icon, String label) { return UiButton.of(icon, "◆", label); }
     ChestMenu.Builder child(String title, Consumer<Player> back) {
-        return ChestMenu.child(Gradient.BRAND.text(title), back, this::home);
+        return ChestMenu.child(Component.text(title), back, this::home);
     }
     void open(Player p, ChestMenu.Builder menu) { open(p, menu, "use"); }
     void open(Player p, ChestMenu.Builder menu, String permission) {
@@ -31,7 +31,7 @@ abstract class Menu {
     void confirm(
         Player p, String label, UiButton subject, String permission, Consumer<Player> back, Consumer<Player> perform) {
         app.ui.confirm(app.plugin, p,
-            new Confirmation(Gradient.BRAND.text(label), subject, back, this::home,
+            new Confirmation(Component.text(label), subject, back, this::home,
                 who -> can(who, permission), who -> safe(who, () -> perform.accept(who)), back));
     }
     void ask(Player p, String title, String current, Consumer<Player> back, BiConsumer<Player, String> action) {
@@ -69,13 +69,13 @@ abstract class Menu {
 
     void sections(ChestMenu.Builder menu, Window<?> page, BiConsumer<Player, Integer> select) {
         if (page.start() > 0)
-            menu.button(36,
+            menu.button(46,
                 icon(Material.BOOK, "前一组")
                     .description("每组最多 " + Window.SIZE + " 条")
                     .left("看前一组", p -> select.accept(p, page.start() - Window.SIZE))
                     .build());
         if (page.start() + Window.SIZE < page.total())
-            menu.button(44,
+            menu.button(52,
                 icon(Material.BOOK, "后一组")
                     .description("共 " + page.total() + " 条 · 每组 " + Window.SIZE + " 条")
                     .left("看后一组", p -> select.accept(p, page.start() + Window.SIZE))

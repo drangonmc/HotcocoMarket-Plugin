@@ -69,6 +69,48 @@ final class MarketTest {
 
     private Rules load() { return Rules.load(config, Map.of(coin.id(), coin)); }
 
+    @Test
+    void switchingSaleModeKeepsSearchCategoryShopAndSort() {
+        Shop shop = open();
+        Lot fixed = list(seller, false);
+        Lot auction = list(seller, true);
+        list(other, false);
+        var source = Query.of(View.MARKET).at(shop).search("钻石").choose(Category.MINERAL).order(1, false);
+        var bids = source.window(112).saleMode(View.AUCTIONS);
+        assertEquals(source, bids.saleMode(View.MARKET));
+        assertEquals(List.of(auction), catalog.browse(buyer, bids).join().rows().items());
+        var sale = bids.saleMode(View.FIXED);
+        assertEquals(List.of(fixed), catalog.browse(buyer, sale).join().rows().items());
+        assertEquals(Query.of(View.MARKET).at(shop).search("钻石"), sale.clearFilters());
+    }
+
+    @Test
+    void personalFiltersStayPrivateAndShowAvailableCategoryCounts() {
+        list(seller, false);
+        list(other, false);
+        for (var view : List.of(View.MINE, View.BIDS, View.PICKUP, View.SOLD, View.BOUGHT)) {
+            var q = Query.of(view).search("钻石").order(1, false).choose(Category.BLOCK);
+            assertThrows(IllegalArgumentException.class, () -> q.saleMode(View.FIXED));
+            assertEquals(Query.of(view).search("钻石"), q.clearFilters());
+            var result = catalog.browse(seller, q).join();
+            assertEquals(0, result.rows().total());
+            assertEquals(view == View.MINE ? 1 : 0, result.categories().getOrDefault(Category.MINERAL, 0));
+        }
+    }
+
+    @Test
+    void remindersAreAvailableOnAllMarketViewsAndInPersonalCenter() {
+        shops.invite(seller, open(), buyer).join();
+        listings.purchase(buyer, list(other, false), 1000).join();
+        assertEquals(new Notices(1, 1), catalog.notices(buyer).join());
+        for (var view : List.of(View.MARKET, View.AUCTIONS, View.FIXED)) {
+            var page = catalog.browse(buyer, Query.of(view)).join();
+            assertEquals(1, page.pickups());
+            assertEquals(1, page.invitations());
+        }
+        assertEquals(new Notices(0, 0), catalog.notices(other).join());
+    }
+
     private void restart() {
         var economy = (Economy) Proxy.newProxyInstance(
             Economy.class.getClassLoader(), new Class[] {Economy.class}, (self, method, args) -> {

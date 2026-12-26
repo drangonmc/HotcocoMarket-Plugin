@@ -27,6 +27,7 @@ final class Catalog {
         final String label;
         View(String label) { this.label = label; }
         boolean history() { return this == BOUGHT || this == SOLD; }
+        boolean publicShelf() { return this == MARKET || this == FIXED || this == AUCTIONS; }
     }
 
     record Query(View view, Category category, String term, Shop shop, int sort, boolean desc, int offset) {
@@ -38,6 +39,16 @@ final class Catalog {
         }
         Query choose(Category type) { return new Query(view, type, term, shop, sort, desc, 0); }
         Query at(Shop filter) { return new Query(view, category, term, filter, sort, desc, 0); }
+
+        // 切换出售方式时保留搜索、商铺、分类与排序，个人列表始终限定在自己的数据内。
+        Query saleMode(View mode) {
+            if (!view.publicShelf() || !mode.publicShelf()) throw new IllegalArgumentException("个人列表不能切换货架");
+            return new Query(mode, category, term, shop, sort, desc, 0);
+        }
+
+        Query clearFilters() {
+            return new Query(view.publicShelf() ? View.MARKET : view, null, term, shop, 0, true, 0);
+        }
     }
 
     record Page(Window<Lot> rows, int invitations, int pickups, Map<Category, Integer> categories) {}
@@ -87,6 +98,12 @@ final class Catalog {
     }
     private int invitations(SqlSession tx, User player) throws SQLException {
         return count(tx, db.invites + " WHERE player=? AND expires>?", player.key(), db.clock.millis());
+    }
+
+    record Notices(int invitations, int pickups) {}
+
+    CompletableFuture<Notices> notices(User player) {
+        return db.sql.transaction(tx -> new Notices(invitations(tx, player), pickups(tx, player)));
     }
 
     CompletableFuture<AccountView> account(User player) {
@@ -180,7 +197,7 @@ final class Catalog {
                                              : categories.getOrDefault(q.category(), 0);
             var result = db.window(tx, FIELDS, from.toString(), sort + (q.desc() ? " DESC" : " ASC") + ",l.id DESC",
                 Catalog::read, q.offset(), total, args.toArray());
-            boolean home = q.view() == View.MARKET && q.shop() == null;
+            boolean home = q.view().publicShelf() && q.shop() == null;
             return new Page(result, home ? invitations(tx, player) : 0, home ? pickups(tx, player) : 0, categories);
         });
     }

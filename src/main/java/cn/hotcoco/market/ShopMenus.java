@@ -1,6 +1,5 @@
 package cn.hotcoco.market;
 
-import cn.hotcoco.api.text.Gradient;
 import cn.hotcoco.api.ui.*;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Material;
@@ -32,10 +31,10 @@ final class ShopMenus extends Menu {
                                    who -> ask(who, "搜索商铺", keyword,
                                        x -> directory(x, keyword, offset), (x, text) -> directory(x, text, 0)),
                                    who -> directory(who, "", 0)))
-                           .button(7, icon(OAK_SIGN, "我的商铺").left("创建或管理", this::manage).build());
+                           .button(7, app.personal.entrance(app.personal::center));
             sections(menu, page, (who, start) -> directory(who, keyword, start));
             if (page.items().isEmpty())
-                menu.button(22, icon(ITEM_FRAME, "暂无匹配的店铺").left("查看我的商铺", this::manage).build());
+                menu.button(22, icon(ITEM_FRAME, "暂无匹配的店铺").description("可用望远镜更换关键词").build());
             menu.items(page.items().size(), i -> {
                 var shop = page.items().get(i);
                 return sign(shop, who -> app.browse.show(who, Query.of(View.MARKET).at(shop)));
@@ -47,8 +46,8 @@ final class ShopMenus extends Menu {
     void manage(Player p) {
         await(p, app.shops.team(user(p)), team -> {
             var shop = team.shop();
-            var menu = child("我的商铺", this::home)
-                           .button(7, icon(WRITABLE_BOOK, "合作邀请").left("处理邀请", this::inbox).build());
+            var menu = child("我的商铺", app.personal::center)
+                           .button(7, icon(WRITABLE_BOOK, "合作邀请").left("处理邀请", who -> inbox(who, this::manage)).build());
             if (shop == null) {
                 var setup = icon(OAK_SIGN, "创建商铺")
                                 .field("费用", money(rules().createFee()))
@@ -165,41 +164,41 @@ final class ShopMenus extends Menu {
                                  confirm(who, "确认发出邀请", subject, "shop", this::manage,
                                      x -> done(x, app.shops.invite(user(x), shop, target), "合作邀请已发出。", z -> {
                                          app.plugin.alert(new Alert(target,
-                                             "收到「" + shop.title()
-                                                 + ("」的合作邀请，请到 /hotcoco market "
-                                                     + "的铃铛查看。")));
+                                             "收到「" + shop.title() + "」的合作邀请。在个人中心右键我的商铺查看。"));
                                          manage(z);
                                      }));
                              })
                          .access(who -> can(who, "shop"))
-                         .title(Gradient.BRAND.text("邀请合伙人"))
+                         .title(Component.text("邀请合伙人"))
                          .hint("邀请共同经营")
                          .build();
         app.ui.pick(app.plugin, p, picker);
     }
 
-    void inbox(Player p) {
+    void inbox(Player p) { inbox(p, app.personal::center); }
+
+    private void inbox(Player p, Consumer<Player> parent) {
         await(p, app.shops.invitations(user(p)), invites -> {
-            var menu = child("合作邀请", this::manage);
+            var menu = child("合作邀请", parent);
             if (invites.isEmpty()) menu.button(22, icon(PAPER, "暂无待处理邀请").build());
             menu.items(invites.size(), n -> {
                 var invite = invites.get(n);
                 var button =
                     icon(OAK_SIGN, invite.title()).field("店主", invite.owner()).description("每人只能经营一家商铺");
-                if (can(p, "shop")) button.left("接受邀请", who -> answer(who, invite, true));
-                return button.right("拒绝邀请", who -> answer(who, invite, false)).build();
+                if (can(p, "shop")) button.left("接受邀请", who -> answer(who, invite, true, parent));
+                return button.right("拒绝邀请", who -> answer(who, invite, false, parent)).build();
             });
             open(p, menu);
         });
     }
 
-    private void answer(Player p, Invite invitation, boolean accept) {
+    private void answer(Player p, Invite invitation, boolean accept, Consumer<Player> parent) {
         String title = accept ? "加入商铺" : "拒绝邀请";
         var button = icon(OAK_SIGN, invitation.title())
                          .field("店主", invitation.owner())
                          .description(accept ? "免费加入，其他待处理邀请会一并清除" : "仅拒绝本次邀请")
                          .build();
-        confirm(p, title, button, accept ? "shop" : "use", this::inbox,
+        confirm(p, title, button, accept ? "shop" : "use", who -> inbox(who, parent),
             who -> done(who, app.shops.respond(user(who), invitation, accept), accept ? "已加入商铺。" : "已拒绝邀请。",
                 this::manage));
     }

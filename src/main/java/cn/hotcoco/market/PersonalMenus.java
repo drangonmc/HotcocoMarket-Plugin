@@ -3,12 +3,49 @@ package cn.hotcoco.market;
 import cn.hotcoco.api.ui.*;
 import cn.hotcoco.economy.api.Account;
 import org.bukkit.entity.Player;
+import java.util.function.Consumer;
 import static cn.hotcoco.market.Catalog.*;
 import static cn.hotcoco.market.Model.*;
 import static org.bukkit.Material.*;
 
 final class PersonalMenus extends Menu {
     PersonalMenus(Market app) { super(app); }
+
+    UiButton entrance(Consumer<Player> next) {
+        return icon(PLAYER_HEAD, "个人中心").description("出售、取物、查账和管理商铺")
+            .left("打开个人中心", next).build();
+    }
+
+    void center(Player p) { center(p, this::home); }
+
+    // 只读取待取与邀请数量。完整消费统计和钱包留到打开个人资料时再查。
+    void center(Player p, Consumer<Player> back) {
+        await(p, app.catalog.notices(user(p)), notices -> {
+            var sell = icon(PAPER, "上架物品").description("先把要卖的物品拿在主手");
+            var menu = child("个人中心", back)
+                .button(4, icon(PLAYER_HEAD, "个人资料")
+                    .left("查看钱包、签名和偏好", this::profile).build())
+                .button(11, can(p, "sell")
+                    ? sell.left("设置数量、售价和拍卖", app.trade::sell).build()
+                    : sell.locked("没有寄售权限"))
+                .button(13, icon(WRITABLE_BOOK, "我的在售")
+                    .left("管理价格和下架", who -> app.browse.show(who, Query.of(View.MINE))).build())
+                .button(15, icon(CLOCK, "我的竞拍")
+                    .left("查看我领先的拍卖", who -> app.browse.show(who, Query.of(View.BIDS))).build())
+                .button(29, icon(CHEST, "领取箱").field("待领取", notices.pickups() + " 份")
+                    .left("取回商品或退货", who -> app.browse.show(who, Query.of(View.PICKUP))).build())
+                .button(31, icon(BOOK, "交易记录")
+                    .left("查看消费记录", who -> app.browse.show(who, Query.of(View.BOUGHT)))
+                    .right("查看售出记录", who -> app.browse.show(who, Query.of(View.SOLD))).build())
+                .button(33, icon(OAK_SIGN, "我的商铺").field("合作邀请", notices.invitations() + " 封")
+                    .left("创建或管理商铺", app.stores::manage)
+                    .right("查看合作邀请", app.stores::inbox).build());
+            if (can(p, "admin")) {
+                menu.button(8, icon(REDSTONE_TORCH, "市场管理").left("查看状态与经营规则", this::admin).build());
+            }
+            open(p, menu);
+        });
+    }
 
     void profile(Player p) {
         User player = user(p);
@@ -20,7 +57,7 @@ final class PersonalMenus extends Menu {
     private void display(Player p, AccountView view, long balance) {
         var prefs = view.profile();
         var menu =
-            child("个人资料 · " + p.getName(), this::home)
+            child("个人资料 · " + p.getName(), this::center)
                 .button(4,
                     icon(PLAYER_HEAD, p.getName())
                         .field("钱包", money(balance))
@@ -30,39 +67,18 @@ final class PersonalMenus extends Menu {
                             who -> ask(who, "个人签名 · 可留空", prefs.bio(), this::profile,
                                 (x, s) -> update(x, prefs, new Profile(s, prefs.invitations(), prefs.alerts()))))
                         .build())
-                .button(11,
-                    icon(GOLD_NUGGET, "我的消费")
-                        .field("买入", view.bought() + " 笔")
-                        .field("累计", money(view.spent()))
-                        .left("搜索购买记录", who -> app.browse.show(who, Query.of(View.BOUGHT)))
-                        .build())
-                .button(13,
-                    icon(CHEST, "我的物品")
-                        .field("在售", view.selling() + " 份")
-                        .field("待取", view.waiting() + " 份")
-                        .left("打开领取箱", who -> app.browse.show(who, Query.of(View.PICKUP)))
-                        .right("管理在售商品", who -> app.browse.show(who, Query.of(View.MINE)))
-                        .build())
-                .button(15,
-                    icon(EMERALD, "我的售出")
-                        .field("卖出", view.sold() + " 笔")
-                        .field("税后应收", money(view.income()))
-                        .left("搜索售出记录", who -> app.browse.show(who, Query.of(View.SOLD)))
-                        .build())
-                .button(29,
-                    UiControls.toggle(WRITABLE_BOOK, "允许合作邀请", "关闭后仍可处理已有邀请", prefs.invitations(), "",
-                        who -> update(who, prefs, new Profile(prefs.bio(), !prefs.invitations(), prefs.alerts())),
-                        null))
-                .button(31,
-                    icon(OAK_SIGN, "商铺管理")
-                        .field("待处理", view.invitations() + " 封")
-                        .left("管理我的商铺", app.stores::manage)
-                        .right("查看邀请", app.stores::inbox)
-                        .build())
-                .button(33,
-                    UiControls.toggle(NOTE_BLOCK, "收款提醒", "在线时提示卖款和竞价退款", prefs.alerts(), "",
-                        who -> update(who, prefs, new Profile(prefs.bio(), prefs.invitations(), !prefs.alerts())),
-                        null));
+                .button(11, icon(GOLD_NUGGET, "累计买入")
+                    .field("买入", view.bought() + " 笔").field("支出", money(view.spent())).build())
+                .button(13, icon(CHEST, "物品概览")
+                    .field("在售", view.selling() + " 份").field("待取", view.waiting() + " 份").build())
+                .button(15, icon(EMERALD, "累计售出")
+                    .field("卖出", view.sold() + " 笔").field("税后应收", money(view.income())).build())
+                .button(30, UiControls.toggle(WRITABLE_BOOK, "允许合作邀请", "关闭后仍可处理已有邀请",
+                    prefs.invitations(), "",
+                    who -> update(who, prefs, new Profile(prefs.bio(), !prefs.invitations(), prefs.alerts())), null))
+                .button(32, UiControls.toggle(NOTE_BLOCK, "收款提醒", "在线时提示卖款和竞价退款",
+                    prefs.alerts(), "",
+                    who -> update(who, prefs, new Profile(prefs.bio(), prefs.invitations(), !prefs.alerts())), null));
         open(p, menu);
     }
 
@@ -82,7 +98,7 @@ final class PersonalMenus extends Menu {
             boolean pause = !app.db.paused;
             var tax = rules().tax();
             var menu =
-                child("市场管理", this::home)
+                child("市场管理", this::center)
                     .button(4,
                         icon(REDSTONE_TORCH, pause ? "营业中" : "暂停新交易")
                             .field("在售", status.live() + " 份")

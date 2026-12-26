@@ -35,7 +35,7 @@ final class TradeMenus extends Menu {
         boolean auction = minutes > 0;
         var r = quote.rules();
         Consumer<Player> back = who -> edit(who, hand, quote, qty, price, minutes);
-        var menu = child("上架 · " + (auction ? "发起拍卖" : "一口价"), this::home);
+        var menu = child("上架 · " + (auction ? "发起拍卖" : "一口价"), app.personal::center);
         menu.button(4,
             icon(hand.getType(), ItemNames.name(hand, r))
                 .badge("×" + qty)
@@ -173,7 +173,7 @@ final class TradeMenus extends Menu {
     }
 
     private UiButton.Builder physical(Lot lot, ItemStack original) {
-        var button = UiButton.of(original.getType(), "◆", lot.title(), UiTone.ITEM)
+        var button = UiButton.of(original.getType(), "◆", lot.title(), UiTone.INFO)
                          .badge("×" + lot.quantity())
                          .field("实际物品", Component.translatable(original.getType().translationKey()))
                          .field("卖家", lot.merchant())

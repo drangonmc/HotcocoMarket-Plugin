@@ -1,12 +1,18 @@
-# HotcocoMarket 0.1.0
+# HotcocoMarket 0.1.1
 
 给 Lophine 26.3 单服使用的玩家市场。依赖 Java 25、HotcocoAPI 0.4.0 和 HotcocoEconomy 0.2.0。玩家用原版客户端就能操作。
 
-**输入 `/hotcoco market` 直接看商品。** 主手拿好物品，点右上方的纸就能卖。个人可以直接寄售，也可以创建商铺和朋友一起经营。店铺共用货架，每个人管理自己的商品、领取自己的收入。
+**输入 `/hotcoco market` 直接看商品。** 下排左侧点漏斗筛选，右侧点玩家头像打开个人中心。要卖东西，主手拿好物品，在个人中心点上架。个人可以直接寄售，也可以创建商铺和朋友一起经营。店铺共用货架，每个人管理自己的商品、领取自己的收入。
+
+## 0.1.1 界面更新
+
+首页常驻六个入口，中间四行保留 28 个商品位，左右两侧不再放分类按钮。分类、出售方式和排序移入「分类筛选」。寄售、竞拍、账单、取物、商铺与个人资料移入「个人中心」。市场窗口使用单色标题。
+
+从 0.1.0 更新时停服备份，移出旧市场 JAR，放入 0.1.1。保留配置、玩家存档、原数据库及同版本前置。无需迁移数据。
 
 ## 服主先做三件事
 
-1. 停服并备份玩家存档、插件配置和数据库。新服将三个正式插件放入 `plugins`。已有两个前置且版本一致的服务器只需添加 `HotcocoMarket-0.1.0.jar`。不要同时装两份同名插件。
+1. 停服并备份玩家存档、插件配置和数据库。新服将三个正式插件放入 `plugins`。已有两个前置且版本一致的服务器只需添加 `HotcocoMarket-0.1.1.jar`。不要同时装两份同名插件。
 2. 开服等控制台显示“玩家市场就绪”。输入 `hotcoco market status` 查看营业状态和税率。如前置启动失败，先检查 `hotcoco api status` 及钱包日志。
 3. 进游戏执行 `/hotcoco market admin`，左键点“新单税率”调整经营规则。设置会写入 `plugins/HotcocoMarket/config.yml`。希望手动编辑时，改好后执行 `/hotcoco market reload`。
 
@@ -16,6 +22,7 @@
 | --- | --- |
 | `/hotcoco market` | 市场首页，正中绿宝石有说明 |
 | `/hotcoco market help` | 按权限显示交互帮助 |
+| `/hotcoco market center` | 打开个人中心 |
 | `/hotcoco market sell` | 设置主手物品的数量、整份总价和交易方式 |
 | `/hotcoco market shop` | 开店、装修、邀请、管理经营成员 |
 | `/hotcoco market pickup` | 领取购买、得标、下架及到期退回的物品 |
@@ -29,4 +36,4 @@
 
 ## 构建
 
-使用 JDK 25。将两个前置的开发包 `HotcocoAPI-0.4.0-sdk.jar` 和 `HotcocoEconomy-0.2.0-sdk.jar` 放到项目根目录的 `libs`。在 Windows 上运行 `.\gradlew.bat clean build`，Linux 上运行 `./gradlew clean build`。服务端文件位于 `build/libs/HotcocoMarket-0.1.0.jar`。仓库不存放前置二进制包、服务器或玩家数据。
+使用 JDK 25。将两个前置的开发包 `HotcocoAPI-0.4.0-sdk.jar` 和 `HotcocoEconomy-0.2.0-sdk.jar` 放到项目根目录的 `libs`。在 Windows 上运行 `.\gradlew.bat clean build`，Linux 上运行 `./gradlew clean build`。服务端文件位于 `build/libs/HotcocoMarket-0.1.1.jar`。仓库不存放前置二进制包、服务器或玩家数据。
