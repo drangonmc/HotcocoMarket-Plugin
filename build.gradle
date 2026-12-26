@@ -1,0 +1,59 @@
+plugins {
+    id 'java'
+}
+
+group = 'cn.hotcoco.market'
+version = '0.1.0'
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(25)
+
+repositories {
+    mavenCentral()
+    maven {
+        url = uri('https://repo.bacteriawa.com/repository/maven-public/')
+        content { includeGroup 'fun.bm.lophine' }
+    }
+}
+
+configurations {
+    server
+    compileOnly.extendsFrom server
+    testImplementation.extendsFrom server
+}
+def kits = ['HotcocoAPI-0.4.0', 'HotcocoEconomy-0.2.0'].collect { file("libs/${it}-sdk.jar") }
+dependencies {
+    server files(kits)
+    server('fun.bm.lophine:lophine-api:26.3.build.1094-stable') { transitive = false }
+    server 'net.kyori:adventure-api:5.2.0'
+    server 'org.yaml:snakeyaml:2.2'
+    compileOnly('com.google.guava:guava:33.6.0-jre') { transitive = false }
+    testImplementation 'com.google.guava:guava:33.6.0-jre'
+    testImplementation 'com.google.code.gson:gson:2.14.0'
+    testImplementation 'org.xerial:sqlite-jdbc:3.49.1.0'
+    testImplementation platform('org.junit:junit-bom:5.14.3')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    testRuntimeOnly 'org.slf4j:slf4j-simple:2.0.17'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 25
+}
+compileJava.doFirst {
+    kits.each { if (!it.isFile()) throw new GradleException("请把 ${it.name} 放入 libs 文件夹") }
+}
+processResources {
+    def release = project.version.toString()
+    inputs.property('version', release)
+    filteringCharset = 'UTF-8'
+    filesMatching('plugin.yml') { expand(version: release) }
+}
+test {
+    useJUnitPlatform()
+    jvmArgs '--enable-native-access=ALL-UNNAMED'
+}
+wrapper {
+    gradleVersion = '9.8.2'
+    distributionSha256Sum = '21bd5da2de49b642904077f38c0efdc7778e92b3ed0889392dca61b97e389607'
+}

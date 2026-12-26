@@ -1,0 +1,56 @@
+# HotcocoMarket 0.1.0 · 金额写整笔总价，保留引号。/hotcoco market reload 重读。
+# 跟随 HotcocoAPI 默认数据库。首次建库后禁止直接换币种或小数位。
+currency: coin
+shop:
+  create: '20.00'
+  rename: '5.00'
+  # 店主之外最多 5 人，待确认的邀请也占名额。调小后不会自动踢人。
+  partners: 5
+  invite-hours: 48
+listing:
+  limit-per-player: 20
+  price-min: '0.01'
+  price-max: '1000000.00'
+  duration-hours: 168
+  # 只影响新寄售。一个商品是一叠或其中一部分，整笔出售。
+  maximum-bytes: 32768
+  denied-materials: [BEDROCK, BARRIER, COMMAND_BLOCK, STRUCTURE_BLOCK, STRUCTURE_VOID, LIGHT, DEBUG_STICK]
+auction:
+  enabled: true
+  default-minutes: 60
+  minimum-minutes: 5
+  maximum-minutes: 10080
+  bid-step: '1.00'
+# 百分数，5 表示 5%。上架时锁定，税从成交总价扣除，不足最小单位的部分舍去。
+tax:
+  mode: fixed
+  fixed-percent: 5
+  # floating 按最近一段时间全服成交笔数浮动。每满 20 笔加 0.5 个百分点，最高 8%。
+  floating:
+    window-minutes: 1440
+    base-percent: 2
+    sales-per-step: 20
+    step-percent: 0.5
+    cap-percent: 8
+# 额外的中文别名支持按材质搜索。可增补原版物品和本服俗称。
+names:
+  ELYTRA: 鞘翅
+  GOLDEN_APPLE: 金苹果
+  ENCHANTED_GOLDEN_APPLE: 附魔金苹果
+  NETHER_STAR: 下界之星
+  TOTEM_OF_UNDYING: 不死图腾
+  ANCIENT_DEBRIS: 远古残骸
+  ENDER_PEARL: 末影珍珠
+  ENDER_CHEST: 末影箱
+  SHULKER_BOX: 潜影盒
+  EXPERIENCE_BOTTLE: 附魔之瓶
+  FIREWORK_ROCKET: 烟花火箭
+  ENCHANTED_BOOK: 附魔书
+  CRAFTING_TABLE: 工作台
+  HEART_OF_THE_SEA: 海洋之心
+  TRIAL_KEY: 试炼钥匙
+  BLAZE_ROD: 烈焰棒
+  OMINOUS_TRIAL_KEY: 不祥试炼钥匙
+  GUNPOWDER: 火药
+  LAPIS_LAZULI: 青金石
+  AMETHYST_SHARD: 紫水晶碎片
