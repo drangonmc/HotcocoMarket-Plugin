@@ -1,6 +1,7 @@
-# HotcocoMarket 0.1.1 · 金额写整笔总价，保留引号。/hotcoco market reload 重读。
+# HotcocoMarket 0.2.0 · 金额写整笔总价，保留引号。/hotcoco market reload 重读。
 # 跟随 HotcocoAPI 默认数据库。首次建库后禁止直接换币种或小数位。
 currency: coin
+# 商铺功能暂停，保留旧设置供以后恢复。个人寄售不收开店费。
 shop:
   create: '20.00'
   rename: '5.00'
@@ -32,7 +33,7 @@ tax:
     sales-per-step: 20
     step-percent: 0.5
     cap-percent: 8
-# 额外的中文别名支持按材质搜索。可增补原版物品和本服俗称。
+# 已内置 26.3 物品中文词表。可按材质名或自定义物品模型键（如 "brew:berry_wine"）补充名称。
 names:
   ELYTRA: 鞘翅
   GOLDEN_APPLE: 金苹果

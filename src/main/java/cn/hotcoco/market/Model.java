@@ -26,11 +26,20 @@ final class Model {
         FOOD("食物农产"),
         MINERAL("矿物材料"),
         MAGIC("附魔药水"),
+        REDSTONE("红石机关"),
+        TRAVEL("交通运输"),
+        STORAGE("收纳容器"),
         OTHER("其他物品");
         final String title;
         Category(String title) { this.title = title; }
     }
-    record Goods(String material, String title, String keywords, Category category, int quantity, byte[] data) {}
+    record Card(String title, String keywords, Category category, byte[] preview) {}
+    record Goods(String material, String title, String keywords, Category category, int quantity, byte[] data, byte[] preview) {
+        Goods(String material, String title, String keywords, Category category, int quantity, byte[] data) {
+            this(material, title, keywords, category, quantity, data, null);
+        }
+        Card card() { return new Card(title, keywords, category, preview); }
+    }
     record Draft(User seller, String shopId, Goods goods, long price, int auctionMinutes, int rate, Rules rules) {
         boolean auction() { return auctionMinutes > 0; }
     }
@@ -40,7 +49,7 @@ final class Model {
         String title, Category category, int quantity, boolean auction, long price, int rate, long step, User bidder,
         long ends, String recipient, long soldAt) {
         boolean mine(User player) { return player.id().equals(seller.id()); }
-        String merchant() { return shopName == null ? seller.name() : shopName + " · " + seller.name(); }
+        String merchant() { return seller.name(); }
         long fee() { return Rules.Tax.fee(price, rate); }
         long nextBid() {
             if (bidder == null) return price;

@@ -24,14 +24,14 @@ final class MarketCommands extends Menu implements HotcocoCommand {
     }
     @Override
     public List<HelpTopic> help() {
-        return List.of(player("open", "浏览市场").details("直接输入 /hotcoco market 也会打开商品列表。").build(),
-            player("search", "查找商品、店铺或卖家").arguments("<关键词>").example("钻石").build(),
+        return List.of(player("open", "浏览市场").details("输入 /market 或 /hotcoco market 都能直接进入市场。").build(),
+            player("search", "查找商品或卖家").arguments("<关键词>").example("钻石").build(),
             player("sell", "出售主手物品")
                 .permission("hotcocomarket.sell")
                 .details("可选择数量、总价、一口价或拍卖。")
                 .build(),
-            player("auction", "浏览限时拍卖").build(), player("shops", "浏览商铺街").build(),
-            player("shop", "开店、改名与邀请合伙人").build(), player("me", "个人资料和收款提醒").build(),
+            player("auction", "浏览限时拍卖").build(),
+            player("me", "个人资料和收款提醒").build(),
             player("center", "个人中心、寄售、领取和交易记录").build(),
             player("mine", "管理我的在售商品").build(), player("pickup", "领取成交或退回的物品").build(),
             player("history", "查询消费或出售记录").arguments("[buy|sell] [关键词]").example("sell 钻石").build(),
@@ -66,6 +66,7 @@ final class MarketCommands extends Menu implements HotcocoCommand {
     @Override
     public void execute(CommandSender sender, List<String> args) {
         if (!sender.hasPermission("hotcocomarket.use")) return;
+        if (sender instanceof Player player) app.input.clear(player);
         String sub = args.isEmpty() ? "open" : args.getFirst();
         try {
             if (sender.hasPermission(ADMIN) && management(sender, sub, args)) return;
@@ -76,8 +77,7 @@ final class MarketCommands extends Menu implements HotcocoCommand {
             switch (sub) {
                 case "open" -> home(p);
                 case "sell" -> app.trade.sell(p);
-                case "shop" -> app.stores.manage(p);
-                case "shops" -> app.stores.directory(p);
+                case "shop", "shops" -> UiText.send(p, "市场", UiTone.INFO, "商铺正在加紧更新中。请使用个人寄售。");
                 case "center" -> app.personal.center(p);
                 case "me" -> app.personal.profile(p);
                 case "mine" -> app.browse.show(p, Query.of(View.MINE));

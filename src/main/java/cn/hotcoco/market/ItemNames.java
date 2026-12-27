@@ -2,101 +2,154 @@ package cn.hotcoco.market;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TextComponent;
+import net.kyori.adventure.text.TranslatableComponent;
 import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
 
-import java.util.Map;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import java.util.regex.Pattern;
 
 import static cn.hotcoco.market.Model.*;
-import static java.util.Map.entry;
+import static io.papermc.paper.datacomponent.DataComponentTypes.*;
 
-/** 名称用于检索和说明，完整物品数据由服务器独立序列化。 */
+/** 名称和搜索词只供展示。钱包结算与背包交接只识别商品编号和寄存原件。 */
 final class ItemNames {
     private ItemNames() {}
-    private static final Map<String, String> PARTS = Map.ofEntries(entry("DIAMOND", "钻石"), entry("IRON", "铁"),
-        entry("COPPER", "铜"), entry("GOLD", "金"), entry("GOLDEN", "金"), entry("EMERALD", "绿宝石"),
-        entry("NETHERITE", "下界合金"), entry("LEATHER", "皮革"), entry("INGOT", "锭"), entry("NUGGET", "粒"),
-        entry("ORE", "矿石"), entry("RAW", "粗"), entry("QUARTZ", "石英"), entry("BLOCK", "块"), entry("COAL", "煤炭"),
-        entry("CHARCOAL", "木炭"), entry("REDSTONE", "红石"), entry("DUST", "粉"), entry("SWORD", "剑"),
-        entry("AXE", "斧"), entry("PICKAXE", "镐"), entry("SHOVEL", "锹"), entry("HOE", "锄"), entry("BOOTS", "靴子"),
-        entry("CHESTPLATE", "胸甲"), entry("HELMET", "头盔"), entry("LEGGINGS", "护腿"), entry("SHIELD", "盾牌"),
-        entry("BOW", "弓"), entry("CROSSBOW", "弩"), entry("ARROW", "箭"), entry("TRIDENT", "三叉戟"),
-        entry("MACE", "重锤"), entry("SPEAR", "矛"), entry("SHEARS", "剪刀"), entry("BUCKET", "桶"),
-        entry("WATER", "水"), entry("LAVA", "熔岩"), entry("MILK", "奶"), entry("POTION", "药水"),
-        entry("SPLASH", "喷溅型"), entry("LINGERING", "滞留型"), entry("WOODEN", "木"), entry("WOOD", "木"),
-        entry("STONE", "石头"), entry("COBBLESTONE", "圆石"), entry("DIRT", "泥土"), entry("SAND", "沙子"),
-        entry("GRAVEL", "沙砾"), entry("GLASS", "玻璃"), entry("OBSIDIAN", "黑曜石"), entry("BED", "床"),
-        entry("CLAY", "黏土"), entry("BRICKS", "砖块"), entry("BRICK", "砖"), entry("LOG", "原木"),
-        entry("PLANKS", "木板"), entry("STAIRS", "楼梯"), entry("SLAB", "台阶"), entry("LEAVES", "树叶"),
-        entry("SAPLING", "树苗"), entry("FENCE", "栅栏"), entry("OAK", "橡木"), entry("SPRUCE", "云杉"),
-        entry("BIRCH", "白桦"), entry("CHERRY", "樱花"), entry("DARK", "深色"), entry("JUNGLE", "丛林"),
-        entry("ACACIA", "金合欢"), entry("MANGROVE", "红树"), entry("BAMBOO", "竹"), entry("STICK", "木棍"),
-        entry("GRASS", "草"), entry("CHEST", "箱子"), entry("BARREL", "木桶"), entry("TORCH", "火把"),
-        entry("LANTERN", "灯笼"), entry("FURNACE", "熔炉"), entry("ANVIL", "铁砧"), entry("BEACON", "信标"),
-        entry("BOOK", "书"), entry("PAPER", "纸"), entry("BOOKSHELF", "书架"), entry("MAP", "地图"),
-        entry("COMPASS", "指南针"), entry("CLOCK", "时钟"), entry("STRING", "线"), entry("BONE", "骨头"),
-        entry("MEAL", "粉"), entry("HOPPER", "漏斗"), entry("PISTON", "活塞"), entry("TNT", "TNT炸药"),
-        entry("WOOL", "羊毛"), entry("CARPET", "地毯"), entry("WHITE", "白色"), entry("BLACK", "黑色"),
-        entry("BLUE", "蓝色"), entry("RED", "红色"), entry("YELLOW", "黄色"), entry("GREEN", "绿色"),
-        entry("PINK", "粉色"), entry("PURPLE", "紫色"), entry("SHULKER", "潜影"), entry("BOX", "盒"),
-        entry("BUNDLE", "收纳袋"), entry("BREAD", "面包"), entry("CAKE", "蛋糕"), entry("APPLE", "苹果"),
-        entry("CARROT", "胡萝卜"), entry("POTATO", "马铃薯"), entry("WHEAT", "小麦"), entry("SEEDS", "种子"),
-        entry("PUMPKIN", "南瓜"), entry("MELON", "西瓜"), entry("SLICE", "片"), entry("SUGAR", "糖"),
-        entry("CANE", "甘蔗"), entry("COOKED", "熟"), entry("BAKED", "烤"), entry("BEEF", "牛肉"),
-        entry("PORKCHOP", "猪排"), entry("CHICKEN", "鸡肉"), entry("MUTTON", "羊肉"), entry("COD", "鳕鱼"),
-        entry("SALMON", "鲑鱼"), entry("EGG", "鸡蛋"), entry("HONEY", "蜂蜜"), entry("BOTTLE", "瓶"),
-        entry("NETHER", "下界"), entry("WART", "疣"), entry("DYE", "染料"), entry("ROCKET", "火箭"));
+
+    private static final Map<String, String> MATERIALS = vocabulary("material-names.tsv");
+    private static final Map<String, String> TERMS = vocabulary("item-terms.tsv");
+    private static final Pattern UNSAFE = Pattern.compile("[\\p{Cc}\\p{Cf}§]");
+
+    private static Map<String, String> vocabulary(String file) {
+        var words = new HashMap<String, String>();
+        try (var stream = ItemNames.class.getResourceAsStream("/" + file);
+             var input = new BufferedReader(new InputStreamReader(Objects.requireNonNull(stream, file), StandardCharsets.UTF_8))) {
+            for (String line; (line = input.readLine()) != null;) {
+                int split = line.indexOf('\t');
+                if (split <= 0 || split == line.length() - 1 || words.put(line.substring(0, split), line.substring(split + 1)) != null)
+                    throw new IllegalStateException("物品词表有误 " + file);
+            }
+        } catch (IOException error) {
+            throw new UncheckedIOException(error);
+        }
+        return Map.copyOf(words);
+    }
+
+    static int size() { return MATERIALS.size(); }
 
     static String base(String material, Rules rules) {
-        String local = rules.names().get(material);
-        if (local != null) return local;
-        StringBuilder label = new StringBuilder();
-        for (var word : material.split("_")) label.append(PARTS.getOrDefault(word, word));
-        return label.toString();
+        return rules.names().getOrDefault(material, MATERIALS.getOrDefault(material, "特殊物品"));
+    }
+
+    static String term(String key) {
+        if (TERMS.containsKey(key)) return TERMS.get(key);
+        if (key.startsWith("item.minecraft.") || key.startsWith("block.minecraft.")) {
+            return MATERIALS.getOrDefault(key.substring(key.indexOf("minecraft.") + 10).toUpperCase(Locale.ROOT), "");
+        }
+        return "";
     }
 
     static String plain(Component text) {
-        StringBuilder out = new StringBuilder();
+        var out = new StringBuilder();
         flatten(text, out, 0);
-        return out.toString().replaceAll("[\\p{Cc}\\p{Cf}§]", "").strip();
+        return limit(UNSAFE.matcher(out).replaceAll("").strip(), 80);
     }
+
     private static void flatten(Component text, StringBuilder out, int depth) {
-        if (text == null || depth > 12 || out.length() >= 64) return;
-        if (text instanceof TextComponent literal) {
-            String s = literal.content();
-            out.append(s, 0, s.offsetByCodePoints(0, Math.min(32, s.codePointCount(0, s.length()))));
+        if (text == null || depth > 12 || out.length() >= 160) return;
+        if (text instanceof TextComponent literal) out.append(limit(literal.content(), 80));
+        else if (text instanceof TranslatableComponent translated) {
+            String word = term(translated.key());
+            if (word.isEmpty() && translated.fallback() != null) word = translated.fallback();
+            out.append(word);
         }
         for (var child : text.children()) flatten(child, out, depth + 1);
     }
 
-    static String name(ItemStack item, Rules rules) {
-        var meta = item.getItemMeta();
-        String text = plain(meta.hasCustomName() ? meta.customName() : meta.itemName());
-        return text.isBlank()
-            ? base(item.getType().name(), rules)
-            : text.substring(0, text.offsetByCodePoints(0, Math.min(32, text.codePointCount(0, text.length()))));
+    static String limit(String value, int max) {
+        return value.length() <= max ? value :
+            value.substring(0, value.offsetByCodePoints(0, Math.min(max, value.codePointCount(0, value.length()))));
+    }
+
+    static String potionName(String material, String potion) {
+        String suffix = potion.replaceFirst("^(long|strong)_", "");
+        return term("item.minecraft." + material.toLowerCase(Locale.ROOT) + ".effect." + suffix);
+    }
+
+    /** 即使铁砧改过名，也单列原药水或真实基础材质。 */
+    static String actual(ItemStack stack, Rules rules) {
+        String material = stack.getType().name();
+        var potion = stack.getData(POTION_CONTENTS);
+        if (potion != null && potion.potion() != null) {
+            String name = potionName(material, potion.potion().getKey().getKey());
+            if (!name.isEmpty()) return name;
+        }
+        return MATERIALS.getOrDefault(material, base(material, rules));
+    }
+
+    static String name(ItemStack stack, Rules rules) {
+        String custom = plain(stack.getData(CUSTOM_NAME));
+        if (!custom.isBlank()) return limit(custom, 48);
+        if (stack.isDataOverridden(ITEM_NAME)) {
+            String title = plain(stack.getData(ITEM_NAME));
+            if (!title.isBlank()) return limit(title, 48);
+        }
+        var model = stack.getData(ITEM_MODEL);
+        if (model != null && !model.namespace().equals("minecraft")) {
+            String label = rules.names().get(model.asString().toUpperCase(Locale.ROOT));
+            if (label != null) return label;
+        }
+        String label = actual(stack, rules);
+        if (stack.hasData(POTION_CONTENTS) && !label.equals(MATERIALS.get(stack.getType().name()))) return label;
+        String configured = rules.names().get(stack.getType().name());
+        if (configured != null) return configured;
+        String effective = plain(stack.effectiveName());
+        return effective.isBlank() ? label : limit(effective, 48);
     }
 
     static Goods goods(ItemStack stack, int amount, Rules rules) {
         var sample = stack.asQuantity(amount);
         String material = stack.getType().name();
+        var card = describe(sample, rules);
+        return new Goods(material, card.title(), card.keywords(), card.category(), amount, sample.serializeAsBytes(),
+            card.preview());
+    }
+
+    static Card describe(ItemStack stack, Rules rules) {
+        String material = stack.getType().name();
         String title = name(stack, rules);
-        String words = material + " " + material.replace('_', ' ') + " " + title + " " + base(material, rules);
-        return new Goods(
-            material, title, MarketException.fold(words), category(stack.getType()), amount, sample.serializeAsBytes());
+        String words = material + " " + material.replace('_', ' ') + " " + title + " " + actual(stack, rules)
+            + " " + base(material, rules) + " " + ItemPresentation.keywords(stack);
+        return new Card(title, limit(MarketException.fold(words), 480), category(stack.getType()),
+            ItemPresentation.snapshot(stack));
     }
 
     static Category category(Material type) {
-        String key = type.name();
-        if (key.contains("POTION") || key.contains("ENCHANT")
-            || key.matches(".*(TOTEM_OF_UNDYING|EXPERIENCE_BOTTLE|NETHER_WART)"))
-            return Category.MAGIC;
-        if (type.isEdible() || key.endsWith("SEEDS") || key.equals("WHEAT") || key.equals("SUGAR_CANE"))
-            return Category.FOOD;
-        if (type.getMaxDurability() > 0 || key.endsWith("ARROW")) return Category.GEAR;
-        if (key.matches(".*(INGOT|ORE|DIAMOND|EMERALD|COAL|LAPIS_LAZULI|REDSTONE|NUGGET|SCRAP|QUARTZ|SHARD|DEBRIS)")
-            || key.startsWith("RAW_"))
-            return Category.MINERAL;
-        return type.isBlock() ? Category.BLOCK : Category.OTHER;
+        return classify(type.name(), type.isEdible(), type.getMaxDurability() > 0, type.isBlock());
+    }
+
+    static Category classify(String key, boolean edible, boolean tool, boolean block) {
+        if (key.endsWith("MINECART") || key.endsWith("_BOAT") || key.endsWith("_RAFT") || key.endsWith("RAIL")
+            || Set.of("ELYTRA", "SADDLE", "CARROT_ON_A_STICK", "WARPED_FUNGUS_ON_A_STICK", "FIREWORK_ROCKET",
+                "LEAD", "MINECART").contains(key)) return Category.TRAVEL;
+        if (key.endsWith("SHULKER_BOX") || key.endsWith("BUNDLE")
+            || Set.of("CHEST","ENDER_CHEST","TRAPPED_CHEST","BARREL","DECORATED_POT","CHISELED_BOOKSHELF").contains(key))
+            return Category.STORAGE;
+        if (key.startsWith("REDSTONE") || key.endsWith("_BUTTON") || key.endsWith("_PRESSURE_PLATE")
+            || key.endsWith("_TRAPDOOR") || key.endsWith("_DOOR") || key.endsWith("_FENCE_GATE")
+            || Set.of("STICKY_PISTON","PISTON","SLIME_BLOCK","HONEY_BLOCK","OBSERVER","LEVER","REPEATER","COMPARATOR",
+                "HOPPER","DISPENSER","DROPPER","TRIPWIRE_HOOK","DAYLIGHT_DETECTOR","TARGET","NOTE_BLOCK","TNT",
+                "CRAFTER","SCULK_SENSOR","CALIBRATED_SCULK_SENSOR","LIGHTNING_ROD","COPPER_BULB").contains(key)
+            || key.endsWith("_COPPER_BULB")) return Category.REDSTONE;
+        if (key.contains("POTION") || key.contains("ENCHANT") || Set.of("TIPPED_ARROW","TOTEM_OF_UNDYING",
+            "EXPERIENCE_BOTTLE","NETHER_WART","BREWING_STAND","OMINOUS_BOTTLE").contains(key)) return Category.MAGIC;
+        if (edible || key.endsWith("SEEDS") || key.equals("WHEAT") || key.equals("SUGAR_CANE")) return Category.FOOD;
+        if (tool || key.endsWith("ARROW") || key.equals("SPYGLASS") || key.equals("COMPASS") || key.equals("CLOCK"))
+            return Category.GEAR;
+        if (key.matches(".*(INGOT|_ORE|DIAMOND|EMERALD|COAL|LAPIS_LAZULI|NUGGET|SCRAP|QUARTZ|SHARD|DEBRIS)")
+            || key.startsWith("RAW_")) return Category.MINERAL;
+        return block ? Category.BLOCK : Category.OTHER;
     }
 }

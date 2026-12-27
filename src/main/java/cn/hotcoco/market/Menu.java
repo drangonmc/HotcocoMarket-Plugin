@@ -1,6 +1,5 @@
 package cn.hotcoco.market;
 
-import net.kyori.adventure.text.Component;
 import cn.hotcoco.api.ui.*;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -20,9 +19,51 @@ abstract class Menu {
     Rules rules() { return app.db.rules; }
     String money(long value) { return rules().money(value); }
     void home(Player player) { app.browse.home(player); }
-    static UiButton.Builder icon(Material icon, String label) { return UiButton.of(icon, "◆", label); }
+    static UiButton.Builder icon(Material icon, String label) {
+        String mark = switch (label) {
+            case "个人中心" -> "☺";
+            case "个人资料" -> "✎";
+            case "我的在售" -> "⚐";
+            case "我的竞拍" -> "⚔";
+            case "我的商铺" -> "〒";
+            case "上架物品" -> "↑";
+            case "领取箱" -> "⬇";
+            case "交易记录" -> "☰";
+            case "出售方式" -> "⇄";
+            case "整份售价" -> "$";
+            case "起拍总价" -> "⚖";
+            case "核对并上架" -> "☑";
+            case "调整总价" -> "↕";
+            case "限时拍卖" -> "⌛";
+            case "参与竞拍" -> "⚡";
+            case "整份购买" -> "✔";
+            case "累计买入" -> "↙";
+            case "累计售出" -> "↗";
+            case "物品概览" -> "▦";
+            case "市场管理" -> "⚙";
+            case "营业中", "暂停新交易" -> "☀";
+            case "恢复营业" -> "▷";
+            case "更新市场规则" -> "↻";
+            case "仅对新操作生效" -> "※";
+            case "前一组" -> "⏪";
+            case "后一组" -> "⏩";
+            case "新单税率" -> "%";
+            case "重载设置" -> "⟲";
+            case "异常核对" -> "⚠";
+            case "管理下架" -> "☒";
+            case "输入拍卖时长" -> "⌚";
+            default -> "✧";
+        };
+        return UiButton.of(icon, mark, label);
+    }
     ChestMenu.Builder child(String title, Consumer<Player> back) {
-        return ChestMenu.child(Component.text(title), back, this::home);
+        String[] parts = title.split(" · ", 2);
+        return child("✦", parts[0], parts.length > 1 ? parts[1] : "市场", back);
+    }
+    ChestMenu.Builder child(String symbol, String title, String status, Consumer<Player> back) {
+        return ChestMenu.child(ChestTitle.of(symbol, title, status, ChestTitle.TEAL), back, this::home)
+            .guide(GuideBook.builder(title + "说明", "导航", "左上角返回上一级，底部星星回市场")
+                .command("/market").build());
     }
     void open(Player p, ChestMenu.Builder menu) { open(p, menu, "use"); }
     void open(Player p, ChestMenu.Builder menu, String permission) {
@@ -31,19 +72,11 @@ abstract class Menu {
     void confirm(
         Player p, String label, UiButton subject, String permission, Consumer<Player> back, Consumer<Player> perform) {
         app.ui.confirm(app.plugin, p,
-            new Confirmation(Component.text(label), subject, back, this::home,
+            new Confirmation(ChestTitle.of("⚠", label, "请核对", ChestTitle.RED), subject, back, this::home,
                 who -> can(who, permission), who -> safe(who, () -> perform.accept(who)), back));
     }
     void ask(Player p, String title, String current, Consumer<Player> back, BiConsumer<Player, String> action) {
-        app.ui.search(app.plugin, p, title, current, (who, value) -> {
-            if (!can(who, "use")) return;
-            try {
-                action.accept(who, value);
-            } catch (MarketException bad) {
-                app.plugin.problem(who, bad);
-                back.accept(who);
-            }
-        }, back);
+        app.input.open(p, title, "value", title, current, "use", back, action);
     }
     void safe(Player p, Runnable action) {
         try {

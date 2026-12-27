@@ -4,7 +4,7 @@ main: cn.hotcoco.market.HotcocoMarket
 api-version: '26.3'
 folia-supported: true
 depend: [HotcocoAPI, HotcocoEconomy]
-description: 热可可玩家市场、合作商铺和拍卖
+description: 热可可个人物品寄售与拍卖
 permissions:
   hotcocomarket.use:
     description: 打开市场、个人资料、交易记录和领取箱
@@ -19,8 +19,8 @@ permissions:
     description: 发起拍卖
     default: true
   hotcocomarket.shop:
-    description: 创建、加入及经营商铺
-    default: true
+    description: 商铺暂未开放，保留旧权限名
+    default: false
   hotcocomarket.admin:
     description: 管理市场、撤下违规商品、核对异常交接和重载设置
     default: op

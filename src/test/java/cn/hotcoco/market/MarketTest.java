@@ -70,18 +70,18 @@ final class MarketTest {
     private Rules load() { return Rules.load(config, Map.of(coin.id(), coin)); }
 
     @Test
-    void switchingSaleModeKeepsSearchCategoryShopAndSort() {
+    void switchingSaleModeKeepsSearchCategorySellerAndSort() {
         Shop shop = open();
         Lot fixed = list(seller, false);
         Lot auction = list(seller, true);
         list(other, false);
-        var source = Query.of(View.MARKET).at(shop).search("钻石").choose(Category.MINERAL).order(1, false);
+        var source = Query.of(View.MARKET).bySeller(seller).search("钻石").choose(Category.MINERAL).order(1, false);
         var bids = source.window(112).saleMode(View.AUCTIONS);
         assertEquals(source, bids.saleMode(View.MARKET));
         assertEquals(List.of(auction), catalog.browse(buyer, bids).join().rows().items());
         var sale = bids.saleMode(View.FIXED);
         assertEquals(List.of(fixed), catalog.browse(buyer, sale).join().rows().items());
-        assertEquals(Query.of(View.MARKET).at(shop).search("钻石"), sale.clearFilters());
+        assertEquals(Query.of(View.MARKET).bySeller(seller).search("钻石"), sale.clearFilters());
     }
 
     @Test
@@ -94,21 +94,21 @@ final class MarketTest {
             assertEquals(Query.of(view).search("钻石"), q.clearFilters());
             var result = catalog.browse(seller, q).join();
             assertEquals(0, result.rows().total());
-            assertEquals(view == View.MINE ? 1 : 0, result.categories().getOrDefault(Category.MINERAL, 0));
+            assertEquals(view == View.MINE ? 1 : 0, result.counts().count(view, Category.MINERAL));
         }
     }
 
     @Test
-    void remindersAreAvailableOnAllMarketViewsAndInPersonalCenter() {
+    void pickupRemindersRemainButShopInvitationsStayHidden() {
         shops.invite(seller, open(), buyer).join();
         listings.purchase(buyer, list(other, false), 1000).join();
-        assertEquals(new Notices(1, 1), catalog.notices(buyer).join());
+        assertEquals(1, catalog.waiting(buyer).join());
         for (var view : List.of(View.MARKET, View.AUCTIONS, View.FIXED)) {
             var page = catalog.browse(buyer, Query.of(view)).join();
             assertEquals(1, page.pickups());
-            assertEquals(1, page.invitations());
+            assertEquals(1, shops.invitations(buyer).join().size());
         }
-        assertEquals(new Notices(0, 0), catalog.notices(other).join());
+        assertEquals(0, catalog.waiting(other).join());
     }
 
     private void restart() {
@@ -138,7 +138,7 @@ final class MarketTest {
     private Draft draft(User user, boolean auction) {
         var quote = catalog.quote(user).join();
         var goods = new Goods("DIAMOND", "钻石", "diamond 钻石", Category.MINERAL, 3, new byte[] {7, 6, 5});
-        return new Draft(user, quote.shop() == null ? null : quote.shop().id(), goods, 1000, auction ? 5 : 0,
+        return new Draft(user, null, goods, 1000, auction ? 5 : 0,
             quote.rate(), quote.rules());
     }
     private Lot list(User user, boolean auction) {
@@ -333,7 +333,8 @@ final class MarketTest {
         denied(shops.invite(helper, shop, buyer));
         denied(shops.name(helper, shop, "劫持", "", rules));
         var item = list(helper, false);
-        assertEquals(shop.title(), item.shopName());
+        assertNull(item.shopName());
+        assertNull(item.shopId());
         denied(listings.cancel(seller, item, false));
         var team = shops.team(seller).join();
         shops.remove(seller, shop, team.people().get(1)).join();
@@ -355,7 +356,8 @@ final class MarketTest {
         shops.decorate(seller, renamed, "林间小屋", "CAKE").join();
         var current = catalog.stores("林间", 0).join().items().getFirst();
         var goods = list(seller, false);
-        for (String term : List.of("ALICE", "新店", "钻石", "Diamond"))
+        assertEquals(0, catalog.browse(other, Query.of(View.MARKET).search("新店")).join().rows().total());
+        for (String term : List.of("ALICE", "钻石", "Diamond"))
             assertEquals(1, catalog.browse(other, Query.of(View.MARKET).search(term)).join().rows().total());
         assertEquals(0, catalog.browse(other, Query.of(View.MARKET).search("%")).join().rows().total());
         shops.close(seller, current).join();
@@ -502,7 +504,7 @@ final class MarketTest {
         assertEquals(10000, page.rows().total());
         assertEquals(112, page.rows().items().size());
         assertEquals(10000, page.rows().items().getFirst().id());
-        assertEquals(5000, page.categories().get(Category.MINERAL));
+        assertEquals(5000, page.counts().count(View.MARKET, Category.MINERAL));
         var filtered = catalog.browse(other, query.search("钻石").choose(Category.MINERAL).window(90000)).join();
         assertEquals(5000, filtered.rows().total());
         assertEquals(5000 % 112, filtered.rows().items().size());

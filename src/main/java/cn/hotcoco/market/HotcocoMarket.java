@@ -28,6 +28,7 @@ public final class HotcocoMarket extends JavaPlugin implements Listener {
     private HotcocoAPI api;
     private volatile Economy economy;
     private volatile Registration registration;
+    private MarketShortcut shortcut;
     private volatile boolean stopping;
     private final AtomicBoolean starting = new AtomicBoolean();
     private final AtomicBoolean sweeping = new AtomicBoolean();
@@ -38,7 +39,9 @@ public final class HotcocoMarket extends JavaPlugin implements Listener {
         try {
             saveDefaultConfig();
             api = getServer().getServicesManager().load(HotcocoAPI.class);
-            require(api != null && api.ui() != null, "请先启动 HotcocoAPI 0.4.0。");
+            require(api != null && api.ui() != null, "请先启动 HotcocoAPI 0.5.0。");
+            ChestTitle.of("✦", "玩家市场", "加载中");
+            shortcut = new MarketShortcut(this);
             getServer().getPluginManager().registerEvents(this, this);
             connect();
         } catch (RuntimeException | LinkageError error) {
@@ -60,15 +63,18 @@ public final class HotcocoMarket extends JavaPlugin implements Listener {
             var sql = api.databases(this).sql();
             require(sql.enabled(), "HotcocoAPI 默认数据库未启用。");
             var db = new MarketDb(sql, readRules(wallet), Clock.systemUTC());
-            db.initialize().whenComplete((v, error) -> global(() -> {
+            var index = new ItemIndex(this, db);
+            db.initialize().thenCompose(v -> index.refresh(false)).whenComplete((count, error) -> global(() -> {
                 if (error != null) {
                     failed(error);
                     return;
                 }
                 try {
+                    getLogger().info("已整理 " + count + " 份旧商品的名称和预览，中文物品索引 " + ItemNames.size() + " 条。");
+                    index.refresh(true).exceptionally(problem -> { report(problem); return 0; });
                     var app = new Market(this, api.ui(), db, wallet);
                     registration = api.commands().register(
-                        this, "market", "玩家市场、商铺与拍卖", "hotcocomarket.use", new MarketCommands(app));
+                        this, "market", "个人寄售、购买与拍卖", "hotcocomarket.use", new MarketCommands(app));
                     getServer().getAsyncScheduler().runAtFixedRate(this, task -> sweep(app), 1, 10, TimeUnit.SECONDS);
                     getLogger().info(
                         "玩家市场就绪 · /hotcoco market · " + sql.dialect() + " · " + db.rules.coin().name());
@@ -146,6 +152,7 @@ public final class HotcocoMarket extends JavaPlugin implements Listener {
     @Override
     public void onDisable() {
         stopping = true;
+        if (shortcut != null) shortcut.close();
         if (registration != null) registration.close();
         registration = null;
         getServer().getAsyncScheduler().cancelTasks(this);

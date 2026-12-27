@@ -17,7 +17,7 @@ import static cn.hotcoco.market.Model.*;
 /** 连接、队列及其生命周期全部归 HotcocoAPI。这里仅创建市场自己的表。 */
 final class MarketDb {
     final SqlDatabase sql;
-    final String meta, shops, people, invites, profiles, lots, payments;
+    final String meta, shops, people, invites, profiles, lots, payments, cards;
     final String run = UUID.randomUUID().toString();
     final Clock clock;
     volatile Rules rules;
@@ -33,6 +33,7 @@ final class MarketDb {
         invites = sql.table("invites");
         profiles = sql.table("profiles");
         lots = sql.table("lots");
+        cards = sql.table("cards_v2");
         payments = sql.table("payments");
     }
 
@@ -66,6 +67,10 @@ final class MarketDb {
                  bidder VARCHAR(36), bidder_name VARCHAR(40), ends BIGINT NOT NULL, charge VARCHAR(36),
                  recipient VARCHAR(36), sold_at BIGINT NOT NULL DEFAULT 0, fee BIGINT NOT NULL DEFAULT 0,
                  session_id VARCHAR(36), changed BIGINT NOT NULL)
+                """);
+        ddl.add("CREATE TABLE IF NOT EXISTS " + cards + """
+                 (id BIGINT PRIMARY KEY, title VARCHAR(160) NOT NULL, keywords VARCHAR(512) NOT NULL,
+                 category VARCHAR(16) NOT NULL, preview BLOB)
                 """);
         ddl.add("CREATE TABLE IF NOT EXISTS " + payments + """
                  (id VARCHAR(36) PRIMARY KEY, kind VARCHAR(12) NOT NULL, target VARCHAR(40) NOT NULL,

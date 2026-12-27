@@ -16,7 +16,8 @@ final class Market {
     final InventoryBridge inventory;
     final BrowseMenus browse;
     final TradeMenus trade;
-    final ShopMenus stores;
+    final PriceEditor prices;
+    final MarketInput input;
     final PersonalMenus personal;
 
     Market(HotcocoMarket plugin, HotcocoUi ui, MarketDb db, Economy economy) {
@@ -31,7 +32,8 @@ final class Market {
         inventory = new InventoryBridge(plugin, listings);
         browse = new BrowseMenus(this);
         trade = new TradeMenus(this);
-        stores = new ShopMenus(this);
+        input = new MarketInput(plugin);
+        prices = new PriceEditor(this);
         personal = new PersonalMenus(this);
     }
 }

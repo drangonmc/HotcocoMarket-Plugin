@@ -4,7 +4,6 @@ import cn.hotcoco.api.sql.SqlSession;
 
 import java.sql.SQLException;
 import java.util.List;
-import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 
 import static cn.hotcoco.market.MarketDb.count;
@@ -34,8 +33,7 @@ final class Listings {
                 require(rules.auctions() && draft.auctionMinutes() >= rules.minMinutes()
                         && draft.auctionMinutes() <= rules.maxMinutes(),
                     "拍卖时长不合适或已停止新拍卖。");
-            var shop = Shops.mine(db, tx, draft.seller());
-            require(Objects.equals(shop == null ? null : shop.id(), draft.shopId()), "商铺已变化，请重新上架。");
+            require(draft.shopId() == null, "商铺正在加紧更新中，请使用个人寄售。");
             require(
                 count(tx, db.lots + " WHERE seller=? AND phase IN ('OPEN','STAGING','CHARGING')", draft.seller().key())
                     < rules.maxListings(),
@@ -50,6 +48,7 @@ final class Listings {
                 draft.shopId(), goods.material(), goods.title(), goods.keywords(), goods.category().name(),
                 goods.quantity(), goods.data(), draft.auction() ? 1 : 0, draft.price(), draft.rate(), rules.step(),
                 ends, db.run, now);
+            ItemIndex.insert(db, tx, seq, goods.card());
             return seq;
         });
     }
@@ -64,10 +63,11 @@ final class Listings {
 
     private void finishStage(SqlSession tx, long id, long seq, boolean taken, String session) throws SQLException {
         int changed;
-        if (!taken)
+        if (!taken) {
+            tx.update("DELETE FROM " + db.cards + " WHERE id=?", id);
             changed =
                 tx.update("DELETE FROM " + db.lots + " WHERE id=? AND phase='STAGING' AND session_id=?", id, session);
-        else
+        } else
             changed = tx.update("UPDATE " + db.lots + " SET phase='OPEN',ver=?,changed=?,session_id=NULL,"
                     + "shop=CASE WHEN EXISTS (SELECT 1 FROM " + db.people + " m WHERE m.player=" + db.lots
                     + ".seller AND m.shop=" + db.lots

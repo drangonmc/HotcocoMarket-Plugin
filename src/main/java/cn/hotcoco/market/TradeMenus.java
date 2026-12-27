@@ -1,13 +1,8 @@
 package cn.hotcoco.market;
 
 import cn.hotcoco.api.ui.*;
-import net.kyori.adventure.text.Component;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.Damageable;
-import org.bukkit.inventory.meta.EnchantmentStorageMeta;
-
-import java.math.BigDecimal;
 import java.util.function.Consumer;
 
 import static cn.hotcoco.market.Catalog.*;
@@ -29,30 +24,28 @@ final class TradeMenus extends Menu {
         await(p, app.catalog.quote(user(p)), quote -> edit(p, item, quote, item.getAmount(), 0, 0));
     }
 
-    private String raw(long price) { return BigDecimal.valueOf(price, rules().coin().decimals()).toPlainString(); }
-
     private void edit(Player p, ItemStack hand, Quote quote, int qty, long price, int minutes) {
         boolean auction = minutes > 0;
         var r = quote.rules();
         Consumer<Player> back = who -> edit(who, hand, quote, qty, price, minutes);
-        var menu = child("上架 · " + (auction ? "发起拍卖" : "一口价"), app.personal::center);
-        menu.button(4,
-            icon(hand.getType(), ItemNames.name(hand, r))
-                .badge("×" + qty)
-                .field("实际物品", Component.translatable(hand.getType().translationKey()))
-                .field("卖家", quote.shop() == null ? p.getName() : quote.shop().title() + " · " + p.getName())
-                .description("确认前请勿更换主手物品")
-                .build());
+        var menu = child("↑", "上架物品", auction ? "限时拍卖" : "一口价", app.personal::center)
+            .guide(GuideBook.builder("上架说明", "功能贴士", "主手拿好物品，选择数量和整份价格")
+                .field("当前可售", hand.getAmount() + " 件 · 每人最多 " + r.maxListings() + " 份")
+                .field("税率", Rules.Tax.percent(quote.rate()) + "，确认上架时锁定")
+                .field("一口价保留", r.hours() + " 小时")
+                .field("设置总价", "金锭打开玻璃板调价，也能输入小数")
+                .warning("拍卖有人出价后不能自行下架或改价").command("/market sell").build());
+        menu.button(4, ItemPresentation.fromOriginal(hand, r, "✋", ItemNames.name(hand, r), qty)
+            .field("卖家", p.getName()).description("确认前请勿更换主手物品").build());
         menu.button(11,
             UiControls.stepper(CHEST, "出售数量", qty, 1, hand.getAmount(), "个", "",
                 (who, amount) -> edit(who, hand, quote, amount, price, minutes)));
         menu.button(13,
             icon(GOLD_INGOT, auction ? "起拍总价" : "整份售价")
                 .field("当前", price == 0 ? "请设置总价" : money(price))
-                .description("点击后输入数字，按“搜索”提交")
-                .left("直接输入金额",
-                    who -> ask(who, auction ? "起拍总价" : "整份售价", price == 0 ? "" : raw(price), back,
-                        (x, s) -> edit(x, hand, quote, qty, r.parse(s), minutes)))
+                .description("红玻璃减价，绿玻璃加价，也可自定义")
+                .left("打开价格编辑器", who -> app.prices.openAmount(who, auction ? "起拍总价" : "整份售价",
+                    "sell", price, r.minimum(), back, (x, value) -> edit(x, hand, quote, qty, value, minutes)))
                 .build());
         var mode = icon(CLOCK, "出售方式")
                        .field("当前", auction ? "限时拍卖" : "一口价")
@@ -95,10 +88,9 @@ final class TradeMenus extends Menu {
                               () -> {
                                   var goods = ItemNames.goods(hand, qty, r);
                                   require(goods.data().length <= r.maxBytes(), "这件物品内容过多，无法上架。");
-                                  var draft = new Draft(user(who), quote.shop() == null ? null : quote.shop().id(),
+                                  var draft = new Draft(user(who), null,
                                       goods, price, minutes, quote.rate(), r);
-                                  var subject = icon(hand.getType(), goods.title())
-                                                    .badge("×" + qty)
+                                  var subject = ItemPresentation.fromOriginal(hand, r, "✋", goods.title(), qty)
                                                     .field(auction ? "起拍总价" : "整份售价", money(price))
                                                     .field("税率", Rules.Tax.percent(quote.rate()))
                                                     .field("预计实收", money(price - fee))
@@ -112,85 +104,77 @@ final class TradeMenus extends Menu {
         open(p, menu, "sell");
     }
 
-    void detail(Player p, Lot shown, Consumer<Player> back, boolean quickBuy) {
-        await(p, app.catalog.detail(shown), detail -> {
-            Lot lot = detail.lot();
-            var item = ItemStack.deserializeBytes(detail.data());
-            if (quickBuy) {
-                buy(p, lot, item, back);
-                return;
-            }
-            var menu = child("商品详情 · #" + lot.id(), back);
-            menu.button(13,
-                physical(lot, item)
-                    .field("分类", lot.category().title)
-                    .field("剩余", BrowseMenus.remaining(lot))
-                    .field("总价", money(lot.price()))
+    void detail(Player p, Lot shown, Consumer<Player> back, boolean quickBuy, boolean allowSeller) {
+        await(p, app.catalog.detail(shown), detail -> displayDetail(p, detail, back, quickBuy, allowSeller));
+    }
+
+    private void displayDetail(Player p, Detail detail, Consumer<Player> back, boolean quickBuy, boolean allowSeller) {
+        Lot lot = detail.lot();
+        var item = ItemStack.deserializeBytes(detail.data());
+        if (quickBuy) {
+            buy(p, lot, item, back);
+            return;
+        }
+        var menu = child("▣", "商品详情", "#" + lot.id() + (lot.auction() ? " · 限时拍卖" : " · 一口价"), back);
+        menu.button(13,
+            physical(lot, item)
+                .field("分类", lot.category().title)
+                .field("剩余", BrowseMenus.remaining(lot))
+                .field("总价", money(lot.price()))
+                .build());
+        var player = UiButton.of(PLAYER_HEAD, "☞", lot.seller().name())
+            .description(detail.profile().bio().isBlank() ? "卖家暂未填写简介" : detail.profile().bio());
+        if (allowSeller) player.left("只看这位卖家的商品", who -> app.browse.seller(who, lot.seller(),
+            previous -> reopen(previous, lot, back)));
+        menu.button(11, player.build());
+        if (lot.auction())
+            menu.button(4,
+                icon(CLOCK, "限时拍卖")
+                    .field("最少加价", money(lot.step()))
+                    .field("最高出价者", lot.bidder() == null ? "暂无" : lot.bidder().name())
                     .build());
-            var player =
-                icon(PLAYER_HEAD, lot.seller().name())
-                    .description(detail.profile().bio().isBlank() ? "卖家暂未填写简介" : detail.profile().bio())
-                    .left(
-                        "按卖家名搜索", who -> app.browse.show(who, Query.of(View.MARKET).search(lot.seller().name())));
-            menu.button(11, player.build());
-            if (detail.shop() != null)
-                menu.button(15,
-                    app.stores.sign(
-                        detail.shop(), who -> app.browse.show(who, Query.of(View.MARKET).at(detail.shop()))));
-            if (lot.auction())
-                menu.button(4,
-                    icon(CLOCK, "限时拍卖")
-                        .field("最少加价", money(lot.step()))
-                        .field("最高出价者", lot.bidder() == null ? "暂无" : lot.bidder().name())
-                        .build());
-            if (lot.mine(user(p))) {
-                var adjust = icon(GOLD_INGOT, "调整总价")
-                                 .field("当前税率", Rules.Tax.percent(lot.rate()))
-                                 .field("当前实收", money(lot.price() - lot.fee()));
-                boolean editable = lot.bidder() == null && can(p, "sell");
-                menu.button(30,
-                    editable ? adjust.left("输入新总价", who -> changePrice(who, lot, item, back)).build()
-                             : adjust.locked("已有出价或无改价权限"));
-                menu.button(32,
-                    UiControls.danger(RED_DYE, "下架", "原物退至你的领取箱", lot.bidder() == null ? "" : "已经有人出价",
-                        who -> cancel(who, lot, item, false, back)));
-            } else {
-                var action =
-                    icon(EMERALD, lot.auction() ? "参与竞拍" : "整份购买").field("当前金额", money(lot.price()));
-                menu.button(31,
-                    can(p, "buy") ? action
-                                        .left(lot.auction() ? "填写出价" : "核对总价",
-                                            who -> safe(who, () -> buy(who, lot, item, back)))
-                                        .build()
-                                  : action.locked("无购买权限"));
-            }
-            if (can(p, "admin"))
-                menu.button(40,
-                    UiControls.danger(BARRIER, "管理下架", "原物退卖家，已有出价全额退回", "",
-                        who -> cancel(who, lot, item, true, back)));
-            open(p, menu);
-        });
+        if (lot.mine(user(p))) {
+            var adjust = icon(GOLD_INGOT, "调整总价")
+                             .field("当前税率", Rules.Tax.percent(lot.rate()))
+                             .field("当前实收", money(lot.price() - lot.fee()));
+            boolean editable = lot.bidder() == null && can(p, "sell");
+            menu.button(30,
+                editable ? adjust.left("输入新总价", who -> changePrice(who, lot, item, back)).build()
+                         : adjust.locked("已有出价或无改价权限"));
+            menu.button(32,
+                UiControls.danger(RED_DYE, "下架", "原物退至你的领取箱", lot.bidder() == null ? "" : "已经有人出价",
+                    who -> cancel(who, lot, item, false, back)));
+        } else {
+            var action =
+                icon(EMERALD, lot.auction() ? "参与竞拍" : "整份购买").field("当前金额", money(lot.price()));
+            menu.button(31,
+                can(p, "buy") ? action
+                                    .left(lot.auction() ? "填写出价" : "核对总价",
+                                        who -> safe(who, () -> buy(who, lot, item, back)))
+                                    .build()
+                              : action.locked("无购买权限"));
+        }
+        if (can(p, "admin"))
+            menu.button(40,
+                UiControls.danger(BARRIER, "管理下架", "原物退卖家，已有出价全额退回", "",
+                    who -> cancel(who, lot, item, true, back)));
+        open(p, menu);
+    }
+
+    // 从卖家列表返回时，原商品可能已售出。此时回到原列表，避免停在已关闭的详情页。
+    private void reopen(Player p, Lot lot, Consumer<Player> back) {
+        app.catalog.detail(lot).whenComplete((data, error) -> app.plugin.later(p, () -> {
+            if (!can(p, "use")) return;
+            if (error != null) {
+                app.plugin.problem(p, error);
+                back.accept(p);
+            } else safe(p, () -> displayDetail(p, data, back, false, true));
+        }));
     }
 
     private UiButton.Builder physical(Lot lot, ItemStack original) {
-        var button = UiButton.of(original.getType(), "◆", lot.title(), UiTone.INFO)
-                         .badge("×" + lot.quantity())
-                         .field("实际物品", Component.translatable(original.getType().translationKey()))
-                         .field("卖家", lot.merchant())
-                         .field("编号", "#" + lot.id());
-        var meta = original.getItemMeta();
-        if (meta instanceof Damageable wear && wear.hasDamage())
-            button.field("已损耗", String.valueOf(wear.getDamage()));
-        var enchants = meta instanceof EnchantmentStorageMeta book ? book.getStoredEnchants() : meta.getEnchants();
-        enchants.entrySet().stream().limit(8).forEach(e -> button.line(e.getKey().displayName(e.getValue())));
-        if (meta.hasLore() && meta.lore() != null)
-            meta.lore()
-                .stream()
-                .limit(5)
-                .map(ItemNames::plain)
-                .filter(s -> !s.isBlank())
-                .forEach(s -> button.field("原说明", s));
-        return button;
+        return ItemPresentation.fromOriginal(original, rules(), "#" + lot.id(), lot.title(), lot.quantity())
+            .field("卖家", lot.seller().name());
     }
 
     private void buy(Player p, Lot lot, ItemStack item, Consumer<Player> back) {
@@ -201,11 +185,8 @@ final class TradeMenus extends Menu {
         }
         long min = lot.nextBid();
         require(min <= rules().maximum(), "当前已达到最高可出价金额。");
-        ask(p, "出价至少 " + money(min), raw(min), back, (who, text) -> {
-            long amount = rules().parse(text);
-            require(amount >= min, "出价至少 " + money(min));
-            purchase(who, lot, item, amount, back);
-        });
+        app.prices.openAmount(p, "竞拍出价", "buy", Math.max(min, rules().minimum()), min, back,
+            (who, value) -> purchase(who, lot, item, value, back));
     }
 
     private void purchase(Player p, Lot lot, ItemStack item, long amount, Consumer<Player> back) {
@@ -222,8 +203,7 @@ final class TradeMenus extends Menu {
     }
 
     private void changePrice(Player p, Lot lot, ItemStack item, Consumer<Player> back) {
-        ask(p, "新总价", raw(lot.price()), back, (who, text) -> {
-            long price = rules().parse(text);
+        app.prices.openAmount(p, "调整总价", "sell", lot.price(), rules().minimum(), back, (who, price) -> {
             var subject = physical(lot, item)
                               .field("旧总价", money(lot.price()))
                               .field("新总价", money(price))
@@ -242,9 +222,9 @@ final class TradeMenus extends Menu {
         });
     }
 
-    void collect(Player p, Lot lot, Consumer<Player> back) {
-        var subject = icon(valueOf(lot.material()), lot.title())
-                          .badge("×" + lot.quantity())
+    void collect(Player p, Lot lot, byte[] preview, Consumer<Player> back) {
+        var subject = ItemPresentation.button(ItemPresentation.preview(lot.material(), preview), rules(),
+            "#" + lot.id(), lot.title(), lot.quantity(), true)
                           .description("整份放入背包，需要一个空格")
                           .field("费用", "免费")
                           .build();
