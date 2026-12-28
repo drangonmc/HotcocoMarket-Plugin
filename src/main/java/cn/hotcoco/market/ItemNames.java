@@ -122,7 +122,7 @@ final class ItemNames {
         String title = name(stack, rules);
         String words = material + " " + material.replace('_', ' ') + " " + title + " " + actual(stack, rules)
             + " " + base(material, rules) + " " + ItemPresentation.keywords(stack);
-        return new Card(title, limit(MarketException.fold(words), 480), category(stack.getType()),
+        return new Card(title, limit(MarketException.fold(words), 480), stack.getEnchantments().isEmpty() ? category(stack.getType()) : Category.MAGIC,
             ItemPresentation.snapshot(stack));
     }
 
@@ -143,6 +143,8 @@ final class ItemNames {
                 "HOPPER","DISPENSER","DROPPER","TRIPWIRE_HOOK","DAYLIGHT_DETECTOR","TARGET","NOTE_BLOCK","TNT",
                 "CRAFTER","SCULK_SENSOR","CALIBRATED_SCULK_SENSOR","LIGHTNING_ROD","COPPER_BULB").contains(key)
             || key.endsWith("_COPPER_BULB")) return Category.REDSTONE;
+        if (key.equals("ENCHANTED_GOLDEN_APPLE")) return Category.FOOD;
+        if (key.equals("ANVIL") || key.endsWith("_ANVIL") || key.equals("GRINDSTONE") || key.equals("LAPIS_LAZULI")) return Category.MAGIC;
         if (key.contains("POTION") || key.contains("ENCHANT") || Set.of("TIPPED_ARROW","TOTEM_OF_UNDYING",
             "EXPERIENCE_BOTTLE","NETHER_WART","BREWING_STAND","OMINOUS_BOTTLE").contains(key)) return Category.MAGIC;
         if (edible || key.endsWith("SEEDS") || key.equals("WHEAT") || key.equals("SUGAR_CANE")) return Category.FOOD;

@@ -1,6 +1,10 @@
-# HotcocoMarket 0.2.0 · 金额写整笔总价，保留引号。/hotcoco market reload 重读。
+# HotcocoMarket 0.3.0 · 金额写整笔总价，保留引号。/hotcoco market reload 重读。
 # 跟随 HotcocoAPI 默认数据库。首次建库后禁止直接换币种或小数位。
 currency: coin
+# 可选。必须与服务端实际分发的资源包 ID 相同。修改此段需重启，未成功加载的玩家使用原版。
+skin:
+  enabled: false
+  pack-id: '0b376948-dd8c-43ae-bf2d-a0726f30af10'
 # 商铺功能暂停，保留旧设置供以后恢复。个人寄售不收开店费。
 shop:
   create: '20.00'
@@ -13,14 +17,17 @@ listing:
   price-min: '0.01'
   price-max: '1000000.00'
   duration-hours: 168
+  # 每次上架、到期后重新上架、在售延期都收费，金额必须大于 0。
+  publish-fee: '1.00'
+  renew-fee: '1.00'
+
   # 只影响新寄售。一个商品是一叠或其中一部分，整笔出售。
   maximum-bytes: 32768
   denied-materials: [BEDROCK, BARRIER, COMMAND_BLOCK, STRUCTURE_BLOCK, STRUCTURE_VOID, LIGHT, DEBUG_STICK]
 auction:
   enabled: true
-  default-minutes: 60
-  minimum-minutes: 5
-  maximum-minutes: 10080
+  # 只接受 1 或 2，玩家无法改动。旧版的分钟范围不再生效。
+  fixed-hours: 1
   bid-step: '1.00'
 # 百分数，5 表示 5%。上架时锁定，税从成交总价扣除，不足最小单位的部分舍去。
 tax:

@@ -39,12 +39,13 @@ public final class HotcocoMarket extends JavaPlugin implements Listener {
         try {
             saveDefaultConfig();
             api = getServer().getServicesManager().load(HotcocoAPI.class);
-            require(api != null && api.ui() != null, "请先启动 HotcocoAPI 0.5.0。");
-            ChestTitle.of("✦", "玩家市场", "加载中");
+            require(api != null && api.ui() != null, "请先启动 HotcocoAPI 0.6.0。");
+            ChestTitle.of("✦", "玩家市场", net.kyori.adventure.text.Component.text("加载中", ChestTitle.GOLD));
+            UiButton.Builder.class.getMethod("skin", java.util.UUID.class);
             shortcut = new MarketShortcut(this);
             getServer().getPluginManager().registerEvents(this, this);
             connect();
-        } catch (RuntimeException | LinkageError error) {
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError error) {
             failed(error);
         }
     }
@@ -74,7 +75,7 @@ public final class HotcocoMarket extends JavaPlugin implements Listener {
                     index.refresh(true).exceptionally(problem -> { report(problem); return 0; });
                     var app = new Market(this, api.ui(), db, wallet);
                     registration = api.commands().register(
-                        this, "market", "个人寄售、购买与拍卖", "hotcocomarket.use", new MarketCommands(app));
+                        this, "market", "个人寄售、拍卖与定点收购", "hotcocomarket.use", new MarketCommands(app));
                     getServer().getAsyncScheduler().runAtFixedRate(this, task -> sweep(app), 1, 10, TimeUnit.SECONDS);
                     getLogger().info(
                         "玩家市场就绪 · /hotcoco market · " + sql.dialect() + " · " + db.rules.coin().name());

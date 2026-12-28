@@ -11,7 +11,7 @@ import static cn.hotcoco.market.MarketException.require;
 /** 一次加载一整套不可变规则。所有价格是整数最小单位，税率按万分之一保存。 */
 record Rules(Currency coin, long createFee, long renameFee, int partners, int inviteHours, int maxListings,
     long minimum, long maximum, int hours, int maxBytes, Set<String> denied, boolean auctions, int minutes,
-    int minMinutes, int maxMinutes, long step, Tax tax, Map<String, String> names) {
+    long step, Tax tax, Map<String, String> names, long publishFee, long renewFee) {
     record Tax(boolean floating, int fixed, int window, int base, int every, int step, int cap) {
         int rate(long sales) {
             if (!floating) return fixed;
@@ -23,7 +23,17 @@ record Rules(Currency coin, long createFee, long renameFee, int partners, int in
         }
     }
 
-    String money(long value) { return coin.format(value); }
+    String money(long value) {
+        return BigDecimal.valueOf(value, coin.decimals()).setScale(Math.max(2, coin.decimals())).toPlainString()
+            + " " + (coin.id().equals("coin") ? "金币" : coin.name());
+    }
+
+    long lifetime(boolean auction) { return auction ? minutes * 60000L : hours * 3600000L; }
+
+    long charge(long price, boolean demand) {
+        require(!demand || price <= coin.maximum() - publishFee, "收购总价和上架费合计超过钱包上限。");
+        return demand ? price + publishFee : publishFee;
+    }
 
     long parse(String value) {
         try {
@@ -54,8 +64,11 @@ record Rules(Currency coin, long createFee, long renameFee, int partners, int in
         long min = c.amount(coin, "listing.price-min"), max = c.amount(coin, "listing.price-max");
         long step = c.amount(coin, "auction.bid-step");
         require(min > 0 && max >= min && step > 0, "请检查价格范围和拍卖加价。");
-        int shortest = c.number("auction.minimum-minutes", 1, 43200);
-        int longest = c.number("auction.maximum-minutes", shortest, 43200);
+        int fixedHours = config.contains("auction.fixed-hours") ? c.number("auction.fixed-hours", 1, 2)
+            : config.getInt("auction.default-minutes", 60) == 120 ? 2 : 1;
+        long publish = config.contains("listing.publish-fee") ? c.amount(coin, "listing.publish-fee") : coin.parse("1");
+        long renew = config.contains("listing.renew-fee") ? c.amount(coin, "listing.renew-fee") : coin.parse("1");
+        require(publish > 0 && renew > 0, "上架费与延期费必须大于零。");
         require(config.isBoolean("auction.enabled") && config.isList("listing.denied-materials"),
             "请检查拍卖开关和禁售清单。");
         var denied = new HashSet<String>();
@@ -70,7 +83,7 @@ record Rules(Currency coin, long createFee, long renameFee, int partners, int in
             c.number("shop.partners", 0, 5), c.number("shop.invite-hours", 1, 720),
             c.number("listing.limit-per-player", 1, 500), min, max, c.number("listing.duration-hours", 1, 8760),
             c.number("listing.maximum-bytes", 1024, 65535), Set.copyOf(denied), config.getBoolean("auction.enabled"),
-            c.number("auction.default-minutes", shortest, longest), shortest, longest, step, tax, Map.copyOf(names));
+            fixedHours * 60, step, tax, Map.copyOf(names), publish, renew);
     }
 
     private record Reader(YamlConfiguration config) {

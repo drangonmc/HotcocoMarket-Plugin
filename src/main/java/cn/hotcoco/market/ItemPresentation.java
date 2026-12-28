@@ -84,7 +84,8 @@ final class ItemPresentation {
     }
 
     static UiButton.Builder button(ItemStack preview, Rules rules, String mark, String title, int quantity, boolean detail) {
-        var button = UiButton.of(preview, mark, title, UiTone.INFO).badge("×" + quantity)
+        var shown = preview.asQuantity(Math.clamp(quantity, 1, preview.getMaxStackSize()));
+        var button = UiButton.of(shown, mark, title, UiTone.INFO).badge("×" + quantity)
             .field("实际物品", ItemNames.actual(preview, rules));
         var potion = preview.getData(POTION_CONTENTS);
         if (potion != null) {

@@ -25,13 +25,15 @@ final class MarketCommands extends Menu implements HotcocoCommand {
     @Override
     public List<HelpTopic> help() {
         return List.of(player("open", "浏览市场").details("输入 /market 或 /hotcoco market 都能直接进入市场。").build(),
-            player("search", "查找商品或卖家").arguments("<关键词>").example("钻石").build(),
+            player("search", "按商品名查找一口价商品").arguments("<关键词>").example("钻石").build(),
             player("sell", "出售主手物品")
                 .permission("hotcocomarket.sell")
-                .details("可选择数量、总价、一口价或拍卖。")
+                .details("可选一口价、拍卖、定点收购。每次上架都收费。")
                 .build(),
             player("auction", "浏览限时拍卖").build(),
-            player("me", "个人资料和收款提醒").build(),
+            player("requests", "浏览定点收购").build(),
+            player("shops", "查看活跃交易者的店铺").aliases("shop").build(),
+            player("me", "个人中心和收款提醒").build(),
             player("center", "个人中心、寄售、领取和交易记录").build(),
             player("mine", "管理我的在售商品").build(), player("pickup", "领取成交或退回的物品").build(),
             player("history", "查询消费或出售记录").arguments("[buy|sell] [关键词]").example("sell 钻石").build(),
@@ -77,18 +79,19 @@ final class MarketCommands extends Menu implements HotcocoCommand {
             switch (sub) {
                 case "open" -> home(p);
                 case "sell" -> app.trade.sell(p);
-                case "shop", "shops" -> UiText.send(p, "市场", UiTone.INFO, "商铺正在加紧更新中。请使用个人寄售。");
+                case "shop", "shops" -> app.browse.directory(p);
                 case "center" -> app.personal.center(p);
-                case "me" -> app.personal.profile(p);
+                case "me" -> app.personal.center(p);
                 case "mine" -> app.browse.show(p, Query.of(View.MINE));
                 case "pickup" -> app.browse.show(p, Query.of(View.PICKUP));
+                case "requests" -> app.browse.show(p, Query.of(View.REQUESTS));
                 case "auction" -> app.browse.show(p, Query.of(View.AUCTIONS));
                 case "search" -> {
                     if (args.size() < 2) {
                         usage(sender);
                         return;
                     }
-                    app.browse.show(p, Query.of(View.MARKET).search(String.join(" ", args.subList(1, args.size()))));
+                    app.browse.show(p, Query.of(View.FIXED).search(String.join(" ", args.subList(1, args.size()))));
                 }
                 case "history" -> {
                     if (args.size() > 1 && !List.of("sell", "buy").contains(args.get(1))) {

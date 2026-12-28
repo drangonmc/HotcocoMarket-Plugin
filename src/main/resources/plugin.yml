@@ -4,13 +4,13 @@ main: cn.hotcoco.market.HotcocoMarket
 api-version: '26.3'
 folia-supported: true
 depend: [HotcocoAPI, HotcocoEconomy]
-description: 热可可个人物品寄售与拍卖
+description: 热可可玩家市场、一口价、限时拍卖与定点收购
 permissions:
   hotcocomarket.use:
-    description: 打开市场、个人资料、交易记录和领取箱
+    description: 打开市场、个人中心、交易记录和领取箱
     default: true
   hotcocomarket.sell:
-    description: 寄售与调价
+    description: 寄售、发布收购、供货与调价
     default: true
   hotcocomarket.buy:
     description: 直接购买与参与竞价

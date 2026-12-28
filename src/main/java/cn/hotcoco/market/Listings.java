@@ -14,66 +14,22 @@ import static cn.hotcoco.market.Model.*;
 final class Listings {
     private final MarketDb db;
     private final Payments payments;
+    final Funding funding;
     Listings(MarketDb db, Payments payments) {
         this.db = db;
         this.payments = payments;
+        funding = new Funding(db, payments);
     }
 
     CompletableFuture<Long> stage(Draft draft) {
         return db.write((tx, seq) -> {
-            db.trading();
-            var rules = db.rules;
-            var goods = draft.goods();
-            require(rules.equals(draft.rules()) && draft.rate() == db.rate(tx), "规则或税率已变化，请重新确认上架。");
-            rules.checkPrice(draft.price());
-            require(!rules.denied().contains(goods.material()), "本服禁止寄售该物品。");
-            require(goods.data().length > 0 && goods.data().length <= rules.maxBytes() && goods.quantity() > 0,
-                "物品数据超出限制，试试减少携带的内容。");
-            if (draft.auction())
-                require(rules.auctions() && draft.auctionMinutes() >= rules.minMinutes()
-                        && draft.auctionMinutes() <= rules.maxMinutes(),
-                    "拍卖时长不合适或已停止新拍卖。");
-            require(draft.shopId() == null, "商铺正在加紧更新中，请使用个人寄售。");
-            require(
-                count(tx, db.lots + " WHERE seller=? AND phase IN ('OPEN','STAGING','CHARGING')", draft.seller().key())
-                    < rules.maxListings(),
-                "在售数量已达上限。");
-            long now = db.clock.millis();
-            long ends = now + (draft.auction() ? draft.auctionMinutes() * 60000L : rules.hours() * 3600000L);
-            tx.update("INSERT INTO " + db.lots + """
-                     (id,ver,phase,seller,seller_name,shop,material,title,keywords,category,qty,payload,
-                     auction,price,rate,increment_by,ends,session_id,changed)
-                     VALUES (?,?,'STAGING',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-                    """, seq, seq, draft.seller().key(), draft.seller().name(),
-                draft.shopId(), goods.material(), goods.title(), goods.keywords(), goods.category().name(),
-                goods.quantity(), goods.data(), draft.auction() ? 1 : 0, draft.price(), draft.rate(), rules.step(),
-                ends, db.run, now);
-            ItemIndex.insert(db, tx, seq, goods.card());
+            funding.prepare(tx, seq, draft, false);
             return seq;
         });
     }
 
-    /** 只有已从背包取出的物品才变为可购买。若此时已离店，保留为个人寄售。 */
     CompletableFuture<Void> staged(long id, boolean taken) {
-        return db.write((tx, seq) -> {
-            finishStage(tx, id, seq, taken, db.run);
-            return null;
-        });
-    }
-
-    private void finishStage(SqlSession tx, long id, long seq, boolean taken, String session) throws SQLException {
-        int changed;
-        if (!taken) {
-            tx.update("DELETE FROM " + db.cards + " WHERE id=?", id);
-            changed =
-                tx.update("DELETE FROM " + db.lots + " WHERE id=? AND phase='STAGING' AND session_id=?", id, session);
-        } else
-            changed = tx.update("UPDATE " + db.lots + " SET phase='OPEN',ver=?,changed=?,session_id=NULL,"
-                    + "shop=CASE WHEN EXISTS (SELECT 1 FROM " + db.people + " m WHERE m.player=" + db.lots
-                    + ".seller AND m.shop=" + db.lots
-                    + ".shop) THEN shop ELSE NULL END WHERE id=? AND phase='STAGING' AND session_id=?",
-                seq, db.clock.millis(), id, session);
-        require(changed == 1, "这次上架已处理。");
+        return db.write((tx, seq) -> funding.stageResult(tx, id, seq, taken, db.run)).thenCompose(payments::submit);
     }
 
     private Lot active(SqlSession tx, Lot shown) throws SQLException {
@@ -89,9 +45,14 @@ final class Listings {
                 db.trading();
                 Lot lot = active(tx, shown);
                 require(!lot.mine(buyer), "不能购买自己上架的商品。");
+                require(!lot.demand(), "请用对应的物品完成收购订单。");
                 if (lot.auction()) {
                     require(lot.bidder() == null || !lot.bidder().id().equals(buyer.id()), "你已经是最高出价者。");
-                    require(amount >= lot.nextBid(), "出价未达到最低要求。");
+                    long now = db.clock.millis();
+                    require(lot.ends() > now && amount >= lot.nextBid(now, db.rules),
+                        "出价不足，当前最少加价 " + db.rules.money(lot.increment(now, db.rules)) + "，请刷新。");
+                    Funding.ensureTerms(db, tx, lot.id());
+                    tx.update("UPDATE " + db.offers + " SET last_minute=? WHERE id=?", lot.lastMinute(now) ? 1 : 0, lot.id());
                     db.rules.checkPrice(amount);
                 } else
                     require(amount == lot.price(), "价格已变动。");
@@ -114,8 +75,11 @@ final class Listings {
         if (!paid) return;
         if (p.kind() == Kind.BID) {
             refund(payments, tx, lot);
-            tx.update("UPDATE " + db.lots + " SET price=?,bidder=?,bidder_name=? WHERE id=?", p.amount(),
-                p.player().key(), p.player().name(), lot.id());
+            boolean late = tx.queryOne("SELECT last_minute FROM " + db.offers + " WHERE id=?",
+                row -> row.getBoolean(1), lot.id()).orElse(false);
+            long end = late ? db.clock.millis() + 60_000L : lot.ends();
+            tx.update("UPDATE " + db.lots + " SET price=?,bidder=?,bidder_name=?,ends=? WHERE id=?", p.amount(),
+                p.player().key(), p.player().name(), end, lot.id());
         } else
             sold(db, payments, tx, seq, lot, p.player());
     }
@@ -136,6 +100,7 @@ final class Listings {
 
     private void returned(SqlSession tx, long seq, Lot lot) throws SQLException {
         refund(payments, tx, lot);
+        if (lot.demand()) payments.queue(tx, Kind.REFUND, Long.toString(lot.id()), lot.seller(), lot.price());
         tx.update("UPDATE " + db.lots
                 + (" SET phase='READY',recipient=seller,bidder=NULL,bidder_name=NULL,ver=?,changed=? WHERE "
                     + "id=?"),
@@ -147,11 +112,8 @@ final class Listings {
             db.trading();
             Lot lot = active(tx, shown);
             require(lot.mine(actor) && lot.bidder() == null, "只可调整自己尚无人出价的商品。");
-            db.rules.checkPrice(price);
-            tx.update("UPDATE " + db.lots + " SET price=?,ver=?,changed=? WHERE id=?", price, seq, db.clock.millis(),
-                lot.id());
-            return null;
-        });
+            return funding.changePrice(tx, seq, lot, price);
+        }).thenCompose(payments::submit).thenRun(() -> { if (shown.demand()) payments.dispatch(); });
     }
 
     CompletableFuture<Void> cancel(User actor, Lot shown, boolean moderator) {
@@ -160,7 +122,7 @@ final class Listings {
                 Lot lot = active(tx, shown);
                 require(moderator || (lot.mine(actor) && lot.bidder() == null), "已有人出价的拍卖不能自行撤回。");
                 returned(tx, seq, lot);
-                return lot.bidder() != null;
+                return lot.bidder() != null || lot.demand();
             })
             .thenAccept(refund -> {
                 if (refund) payments.dispatch();
@@ -190,8 +152,62 @@ final class Listings {
             });
     }
 
+    // 收购者的样品从未进过库存。只有供货人实际交出的那份物品可以变成 READY 可领原件。
+    CompletableFuture<Long> reserveSupply(User supplier, Lot shown, byte[] goods) {
+        return db.write((tx, seq) -> {
+            db.trading();
+            Lot lot = active(tx, shown);
+            require(lot.demand() && !lot.mine(supplier), "不能向自己的收购单供货。");
+            require(goods.length > 0 && goods.length <= db.rules.maxBytes(), "供货物品数据超出限制。");
+            require(tx.update("UPDATE " + db.offers + " SET supplier=?,supplier_name=?,supply=? WHERE id=? AND demand=1",
+                supplier.key(), supplier.name(), goods, lot.id()) == 1, "收购记录已失效。");
+            tx.update("UPDATE " + db.lots + " SET phase='SUPPLYING',ver=?,session_id=?,changed=? WHERE id=?",
+                seq, db.run, db.clock.millis(), lot.id());
+            return seq;
+        });
+    }
+
+    CompletableFuture<Void> supplied(long id, long token, boolean moved) {
+        return db.write((tx, seq) -> {
+            Lot current = Catalog.byId(db, tx, id);
+            require(current.state() == State.SUPPLYING && current.version() == token, "请勿重复提交供货。");
+            finishSupply(tx, seq, current, moved);
+            return moved;
+        }).thenAccept(ok -> { if (ok) payments.dispatch(); });
+    }
+
+    private void finishSupply(SqlSession tx, long seq, Lot lot, boolean moved) throws SQLException {
+        if (moved) {
+            record Supply(User supplier, byte[] bytes) {}
+            var supply = tx.queryOne("SELECT supplier,supplier_name,supply FROM " + db.offers + " WHERE id=? AND demand=1",
+                r -> new Supply(new User(java.util.UUID.fromString(r.getString(1)), r.getString(2)), r.getBytes(3)),
+                lot.id()).orElseThrow();
+            long now = db.clock.millis();
+            // 成交后恢复统一账单语义。seller 是供货人，bidder/recipient 是收购人。
+            tx.update("UPDATE " + db.lots + " SET phase='READY',recipient=?,bidder=?,bidder_name=?,seller=?,seller_name=?,"
+                + "payload=?,sold_at=?,fee=?,ver=?,changed=?,session_id=NULL WHERE id=?",
+                lot.seller().key(), lot.seller().key(), lot.seller().name(), supply.supplier().key(),
+                supply.supplier().name(), supply.bytes(), now, lot.fee(), seq, now, lot.id());
+            payments.queue(tx, Kind.PAYOUT, Long.toString(lot.id()), supply.supplier(), lot.price() - lot.fee());
+        } else {
+            tx.update("UPDATE " + db.lots + " SET phase='OPEN',ver=?,session_id=NULL WHERE id=?", seq, lot.id());
+        }
+        tx.update("UPDATE " + db.offers + " SET supplier=NULL,supplier_name=NULL,supply=NULL WHERE id=?", lot.id());
+    }
+
+    CompletableFuture<Void> dismiss(User actor, Lot lot) {
+        return db.write((tx, seq) -> {
+            var live = Catalog.byId(db, tx, lot.id());
+            require(live.unfilled() && live.returned() && live.mine(actor) && live.version() == lot.version(),
+                "该收购记录已变化。");
+            tx.update("UPDATE " + db.lots + " SET phase='TAKEN',payload=NULL,ver=? WHERE id=?", seq, lot.id());
+            return null;
+        });
+    }
+
     CompletableFuture<ItemMove> reserve(User user, Lot shown) {
         return db.write((tx, seq) -> {
+            require(!Catalog.byId(db, tx, shown.id()).unfilled(), "收购样品不能领取，托管款已安排退回。");
             require(tx.update("UPDATE " + db.lots + " SET phase='HANDOFF',ver=?,session_id=?,changed=?"
                             + " WHERE id=? AND recipient=? AND phase='READY' AND ver=?",
                         seq, db.run, db.clock.millis(), shown.id(), user.key(), shown.version())
@@ -221,11 +237,11 @@ final class Listings {
 
     // 强制关机可能打断实体背包和 SQL 两次独立保存。跨启动的不确定交接只能在核对后人工处理。
     CompletableFuture<List<String>> uncertain() {
-        return db.sql.query("SELECT id,ver,phase,seller,recipient,title,qty FROM " + db.lots
-                + " WHERE phase IN ('STAGING','HANDOFF') AND session_id<>? ORDER BY id LIMIT 10",
+        return db.sql.query("SELECT l.id,ver,phase,seller,recipient,title,qty,o.supplier FROM " + db.lots + " l LEFT JOIN " + db.offers + " o ON l.id=o.id"
+                + " WHERE phase IN ('STAGING','HANDOFF','SUPPLYING') AND session_id<>? ORDER BY l.id LIMIT 10",
             r -> "#" + r.getLong("id") + " 核对码 " + r.getLong("ver") + " "
                 + (r.getString("phase").equals("STAGING") ? "上架 " + r.getString("seller")
-                                                          : "领取 " + r.getString("recipient"))
+                                                          : r.getString("phase").equals("SUPPLYING") ? "供货 " + r.getString("supplier") : "领取 " + r.getString("recipient"))
                 + " " + r.getString("title") + " ×" + r.getInt("qty"),
             db.run);
     }
@@ -233,14 +249,14 @@ final class Listings {
     CompletableFuture<Void> reconcile(long id, long version, boolean moved) {
         return db.write((tx, seq) -> {
             String session = tx.queryOne("SELECT session_id FROM " + db.lots
-                                       + " WHERE id=? AND ver=? AND phase IN ('STAGING','HANDOFF') AND session_id<>?",
+                                       + " WHERE id=? AND ver=? AND phase IN ('STAGING','HANDOFF','SUPPLYING') AND session_id<>?",
                                    r -> r.getString(1), id, version, db.run)
                                  .orElseThrow(() -> new MarketException("请先核对上一次启动遗留的记录。"));
-            if (Catalog.byId(db, tx, id).state() == State.STAGING)
-                finishStage(tx, id, seq, moved, session);
-            else
-                finishDelivery(tx, seq, id, version, moved);
-            return null;
-        });
+            Lot lot = Catalog.byId(db, tx, id);
+            if (lot.state() == State.STAGING) return funding.stageResult(tx, id, seq, moved, session);
+            if (lot.state() == State.SUPPLYING) finishSupply(tx, seq, lot, moved);
+            else finishDelivery(tx, seq, id, version, moved);
+            return (Payment) null;
+        }).thenCompose(payments::submit).thenRun(payments::dispatch);
     }
 }

@@ -50,7 +50,7 @@ final class MarketInput implements Listener {
         var base = DialogBase.builder(Component.text(title)).pause(false).canCloseWithEscape(true)
             .inputs(List.of(input)).afterAction(DialogBase.DialogAfterAction.CLOSE).build();
         Dialog form = Dialog.create(factory -> factory.empty().base(base)
-            .type(DialogType.confirmation(request.button(true, field.equals("amount") ? "确认金额" : "确定"),
+            .type(DialogType.confirmation(request.button(true, field.equals("amount") ? "确认金额" : field.equals("quantity") ? "确认数量" : "确定"),
                 request.button(false, "返回"))));
         p.closeInventory();
         UUID id = p.getUniqueId();

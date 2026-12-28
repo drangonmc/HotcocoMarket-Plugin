@@ -44,23 +44,35 @@ final class Model {
         boolean auction() { return auctionMinutes > 0; }
     }
 
-    enum State { STAGING, OPEN, CHARGING, READY, HANDOFF, TAKEN }
+    enum Sale {
+        FIXED("一口价出售"), AUCTION("限时拍卖"), REQUEST("定点收购");
+        final String title;
+        Sale(String title) { this.title = title; }
+    }
+    enum State { STAGING, OPEN, CHARGING, READY, HANDOFF, TAKEN, SUPPLYING }
     record Lot(long id, long version, State state, User seller, String shopId, String shopName, String material,
         String title, Category category, int quantity, boolean auction, long price, int rate, long step, User bidder,
-        long ends, String recipient, long soldAt) {
+        long ends, String recipient, long soldAt, boolean demand, long listed) {
+        Sale mode() { return demand ? Sale.REQUEST : auction ? Sale.AUCTION : Sale.FIXED; }
+        boolean unfilled() { return demand && soldAt == 0; }
+        boolean returned() { return state == State.READY && soldAt == 0 && seller.key().equals(recipient); }
         boolean mine(User player) { return player.id().equals(seller.id()); }
         String merchant() { return seller.name(); }
         long fee() { return Rules.Tax.fee(price, rate); }
-        long nextBid() {
-            if (bidder == null) return price;
-            MarketException.require(price <= Long.MAX_VALUE - step, "已达到最高出价。");
-            return price + step;
+        boolean lastMinute(long now) { return ends > now && ends - now <= 60_000; }
+        long increment(long now, Rules rules) {
+            return lastMinute(now) ? Math.max(step, rules.coin().parse("100")) : step;
+        }
+        long nextBid(long now, Rules rules) {
+            long increment = increment(now, rules);
+            MarketException.require(price <= Long.MAX_VALUE - increment, "已达到最高出价。");
+            return price + increment;
         }
     }
     record ItemMove(long id, long token, byte[] data) {}
     record Alert(User player, String text) {}
 
-    enum Kind { BUY, BID, CREATE, RENAME, PAYOUT, REFUND }
+    enum Kind { BUY, BID, CREATE, RENAME, PAYOUT, REFUND, LIST, REQUEST, RENEW, RELIST, RAISE }
     record Payment(UUID id, Kind kind, String target, User player, long amount) {
         boolean credit() { return kind == Kind.PAYOUT || kind == Kind.REFUND; }
     }

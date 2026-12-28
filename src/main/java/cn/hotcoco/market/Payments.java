@@ -76,6 +76,7 @@ final class Payments {
                 if (n == 0) return false;
                 switch (p.kind()) {
                     case CREATE, RENAME -> Shops.finish(db, tx, seq, p, success);
+                    case LIST, REQUEST, RENEW, RELIST, RAISE -> Funding.finish(db, tx, seq, p, success);
                     case BUY, BID -> Listings.finish(db, this, tx, seq, p, success);
                     case REFUND, PAYOUT -> {
                         return Shops.profile(db, tx, p.player()).alerts();
@@ -85,13 +86,15 @@ final class Payments {
             })
             .thenAccept(send -> {
                 if (p.credit()) {
-                    String reason = p.kind() == Kind.REFUND ? "退还出价" : "卖款到账";
+                    String reason = p.kind() == Kind.REFUND ? "托管退款到账" : "卖款到账";
                     if (send)
                         alerts.accept(new Alert(p.player(),
                             "商品 #" + p.target() + " · " + (success ? reason : "钱包未能入账，请联系管理员") + " "
                                 + db.rules.money(p.amount())));
                     if (!success) errors.accept(new IllegalStateException("待补款 " + p.id() + " " + receipt.status()));
                 } else if (!success) {
+                    if (p.kind() == Kind.LIST)
+                        throw new MarketException("上架费扣款失败，原物已退到领取箱。");
                     throw new MarketException(switch (receipt.status()) {
                         case INSUFFICIENT -> "余额不足，未扣款。";
                         case NOT_FOUND -> "钱包还未开户，请稍后重试。";

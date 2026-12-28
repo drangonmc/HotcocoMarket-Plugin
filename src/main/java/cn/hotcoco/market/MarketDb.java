@@ -17,7 +17,7 @@ import static cn.hotcoco.market.Model.*;
 /** 连接、队列及其生命周期全部归 HotcocoAPI。这里仅创建市场自己的表。 */
 final class MarketDb {
     final SqlDatabase sql;
-    final String meta, shops, people, invites, profiles, lots, payments, cards;
+    final String meta, shops, people, invites, profiles, lots, payments, cards, offers;
     final String run = UUID.randomUUID().toString();
     final Clock clock;
     volatile Rules rules;
@@ -33,7 +33,8 @@ final class MarketDb {
         invites = sql.table("invites");
         profiles = sql.table("profiles");
         lots = sql.table("lots");
-        cards = sql.table("cards_v2");
+        cards = sql.table("cards_v3");
+        offers = sql.table("offers_v3");
         payments = sql.table("payments");
     }
 
@@ -71,6 +72,13 @@ final class MarketDb {
         ddl.add("CREATE TABLE IF NOT EXISTS " + cards + """
                  (id BIGINT PRIMARY KEY, title VARCHAR(160) NOT NULL, keywords VARCHAR(512) NOT NULL,
                  category VARCHAR(16) NOT NULL, preview BLOB)
+                """);
+        // 可选扩展表。旧订单没有这一行，默认按原类型处理，无需重写历史交易。
+        ddl.add("CREATE TABLE IF NOT EXISTS " + offers + """
+                 (id BIGINT PRIMARY KEY, demand INT NOT NULL DEFAULT 0, listed BIGINT NOT NULL DEFAULT 0,
+                  duration_ms BIGINT NOT NULL DEFAULT 0, listing_fee BIGINT NOT NULL DEFAULT 0,
+                  proposed BIGINT NOT NULL DEFAULT 0, next_rate INT NOT NULL DEFAULT 0,
+                  last_minute INT NOT NULL DEFAULT 0, supplier VARCHAR(36), supplier_name VARCHAR(40), supply BLOB)
                 """);
         ddl.add("CREATE TABLE IF NOT EXISTS " + payments + """
                  (id VARCHAR(36) PRIMARY KEY, kind VARCHAR(12) NOT NULL, target VARCHAR(40) NOT NULL,
@@ -135,9 +143,9 @@ final class MarketDb {
     <T> Window<T> window(SqlSession tx, String columns, String source, String order, RowMapper<T> read, int start,
         int total, Object... args) throws SQLException {
         if (total == 0) return new Window<>(java.util.List.of(), 0, 0);
-        int offset = Window.clamp(start, total);
+        int offset = total <= Window.SIZE ? 0 : Math.clamp(start / 28, 0, (total - 1) / 28) * 28;
         Object[] values = Arrays.copyOf(args, args.length + 2);
-        values[args.length] = Window.SIZE;
+        values[args.length] = total <= Window.SIZE ? Window.SIZE : 28;
         values[args.length + 1] = offset;
         var rows = tx.query(
             "SELECT " + columns + " FROM " + source + " ORDER BY " + order + " LIMIT ? OFFSET ?", read, values);
@@ -155,6 +163,6 @@ final class MarketDb {
         return sql.transaction(tx ->
                 new Status(count(tx, lots + " WHERE phase='OPEN'"), count(tx, lots + " WHERE phase='READY'"),
                 count(tx, payments + " WHERE phase='PENDING'"), count(tx, payments + " WHERE phase='BLOCKED'"),
-                count(tx, lots + " WHERE phase IN ('HANDOFF','STAGING') AND session_id<>?", run), rate(tx)));
+                count(tx, lots + " WHERE phase IN ('HANDOFF','STAGING','SUPPLYING') AND session_id<>?", run), rate(tx)));
     }
 }

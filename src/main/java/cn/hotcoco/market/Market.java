@@ -16,7 +16,9 @@ final class Market {
     final InventoryBridge inventory;
     final BrowseMenus browse;
     final TradeMenus trade;
-    final PriceEditor prices;
+    final ListingMenu editor;
+    final AuctionMenu auction;
+    final MarketSkin skin;
     final MarketInput input;
     final PersonalMenus personal;
 
@@ -33,7 +35,9 @@ final class Market {
         browse = new BrowseMenus(this);
         trade = new TradeMenus(this);
         input = new MarketInput(plugin);
-        prices = new PriceEditor(this);
+        skin = new MarketSkin(plugin);
+        editor = new ListingMenu(this);
+        auction = new AuctionMenu(this);
         personal = new PersonalMenus(this);
     }
 }

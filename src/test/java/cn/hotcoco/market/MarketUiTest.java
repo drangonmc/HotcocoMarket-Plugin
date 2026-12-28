@@ -28,12 +28,11 @@ class MarketUiTest {
     }
 
     @Test void categoriesAreUniqueAndOrdered() {
-        assertEquals(List.of(11,12,13,20,21,22,29,30,31),
-            MarketFilters.GRID.stream().map(c -> c.slot() + 1).toList());
-        assertEquals(9, MarketFilters.GRID.stream().map(MarketFilters.Choice::category).distinct().count());
-        assertEquals(9, MarketFilters.GRID.stream().map(MarketFilters.Choice::mark).distinct().count());
-        assertEquals(2, MarketFilters.FUNNEL);
-        assertEquals(40, MarketFilters.SORT);
+        assertEquals(List.of(BLOCK, GEAR, FOOD, MINERAL, MAGIC, REDSTONE, STORAGE),
+            MarketFilters.GRID.stream().map(MarketFilters.Choice::type).toList());
+        assertEquals(7, MarketFilters.GRID.stream().map(MarketFilters.Choice::symbol).distinct().count());
+        assertEquals(MAGIC, ItemNames.classify("ENCHANTED_BOOK",false,false,false));
+        assertEquals(MAGIC, ItemNames.classify("ENCHANTING_TABLE",false,false,true));
         assertEquals(REDSTONE, ItemNames.classify("REPEATER",false,false,true));
         assertEquals(TRAVEL, ItemNames.classify("CHEST_MINECART",false,false,false));
         assertEquals(TRAVEL, ItemNames.classify("POWERED_RAIL",false,false,true));

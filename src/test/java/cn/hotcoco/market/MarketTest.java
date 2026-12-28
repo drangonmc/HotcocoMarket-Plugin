@@ -81,7 +81,7 @@ final class MarketTest {
         assertEquals(List.of(auction), catalog.browse(buyer, bids).join().rows().items());
         var sale = bids.saleMode(View.FIXED);
         assertEquals(List.of(fixed), catalog.browse(buyer, sale).join().rows().items());
-        assertEquals(Query.of(View.MARKET).bySeller(seller).search("钻石"), sale.clearFilters());
+        assertEquals(Query.of(View.FIXED).bySeller(seller).search("钻石").order(1, false), sale.clearFilters());
     }
 
     @Test
@@ -91,10 +91,10 @@ final class MarketTest {
         for (var view : List.of(View.MINE, View.BIDS, View.PICKUP, View.SOLD, View.BOUGHT)) {
             var q = Query.of(view).search("钻石").order(1, false).choose(Category.BLOCK);
             assertThrows(IllegalArgumentException.class, () -> q.saleMode(View.FIXED));
-            assertEquals(Query.of(view).search("钻石"), q.clearFilters());
+            assertEquals(Query.of(view).search("钻石").order(1, false), q.clearFilters());
             var result = catalog.browse(seller, q).join();
-            assertEquals(0, result.rows().total());
-            assertEquals(view == View.MINE ? 1 : 0, result.counts().count(view, Category.MINERAL));
+            assertEquals(view == View.MINE ? 1 : 0, result.rows().total());
+            assertEquals(view == View.MINE ? 1 : 0, result.counts().count(Category.MINERAL));
         }
     }
 
@@ -138,7 +138,7 @@ final class MarketTest {
     private Draft draft(User user, boolean auction) {
         var quote = catalog.quote(user).join();
         var goods = new Goods("DIAMOND", "钻石", "diamond 钻石", Category.MINERAL, 3, new byte[] {7, 6, 5});
-        return new Draft(user, null, goods, 1000, auction ? 5 : 0,
+        return new Draft(user, null, goods, 1000, auction ? rules.minutes() : 0,
             quote.rate(), quote.rules());
     }
     private Lot list(User user, boolean auction) {
@@ -180,7 +180,7 @@ final class MarketTest {
         denied(listings.purchase(buyer, sold, 999));
         listings.purchase(buyer, sold, 1000).join();
         assertEquals(9000, balance(buyer));
-        assertEquals(10950, balance(seller));
+        assertEquals(10850, balance(seller));
         assertEquals(1000, catalog.account(buyer).join().spent());
         assertEquals(950, catalog.account(seller).join().income());
         assertEquals(1, rows(buyer, View.BOUGHT).size());
@@ -221,14 +221,14 @@ final class MarketTest {
                 if (request.get()) winners++;
             assertEquals(1, winners);
         }
-        assertEquals(2, receipts.size());
-        assertEquals(10950, balance(seller));
+        assertEquals(3, receipts.size());
+        assertEquals(10850, balance(seller));
     }
 
     @Test
     void auctionRefundReserveAndCloseAfterRestart() {
         var first = list(seller, true);
-        listings.purchase(buyer, first, 1000).join();
+        listings.purchase(buyer, first, 1100).join();
         var current = lot(first.id());
         denied(listings.purchase(other, first, 1400));
         denied(listings.purchase(other, current, 1099));
@@ -239,14 +239,14 @@ final class MarketTest {
         assertEquals(10000, balance(buyer));
         assertEquals(8800, balance(other));
         restart();
-        time = time.plusSeconds(300);
+        time = time.plusSeconds(3600);
         denied(listings.purchase(buyer, lot(first.id()), 1500));
         assertEquals(1, listings.expire().join());
         assertEquals(0, listings.expire().join());
         payments.pump().join();
-        assertEquals(11140, balance(seller));
+        assertEquals(11040, balance(seller));
         assertEquals(1, rows(other, View.PICKUP).size());
-        assertEquals(4, receipts.size());
+        assertEquals(5, receipts.size());
     }
 
     @Test
@@ -283,8 +283,8 @@ final class MarketTest {
         time = time.plusSeconds(20);
         payments.pump().join();
         assertEquals(9000, balance(buyer));
-        assertEquals(10950, balance(seller));
-        assertEquals(2, receipts.size());
+        assertEquals(10850, balance(seller));
+        assertEquals(3, receipts.size());
         assertEquals(1, rows(buyer, View.PICKUP).size());
     }
 
@@ -357,8 +357,9 @@ final class MarketTest {
         var current = catalog.stores("林间", 0).join().items().getFirst();
         var goods = list(seller, false);
         assertEquals(0, catalog.browse(other, Query.of(View.MARKET).search("新店")).join().rows().total());
-        for (String term : List.of("ALICE", "钻石", "Diamond"))
-            assertEquals(1, catalog.browse(other, Query.of(View.MARKET).search(term)).join().rows().total());
+        for (String term : List.of("ALICE", "Diamond"))
+            assertEquals(0, catalog.browse(other, Query.of(View.MARKET).search(term)).join().rows().total());
+        assertEquals(1, catalog.browse(other, Query.of(View.MARKET).search("钻石")).join().rows().total());
         assertEquals(0, catalog.browse(other, Query.of(View.MARKET).search("%")).join().rows().total());
         shops.close(seller, current).join();
         assertNull(lot(goods.id()).shopName());
@@ -465,7 +466,7 @@ final class MarketTest {
         denied(shops.name(seller, null, "暂停", "", rules));
         listings.cancel(seller, goods, false).join();
         assertEquals(1, rows(seller, View.PICKUP).size());
-        assertTrue(receipts.isEmpty());
+        assertEquals(1, receipts.size()); // 暂停前收取过一次上架费
     }
 
     @Test
@@ -476,10 +477,10 @@ final class MarketTest {
         assertEquals(buyer, lot(auction.id()).bidder());
         assertEquals(8900, balance(buyer));
         assertEquals(10000, balance(other));
-        time = time.plusSeconds(301);
+        time = time.plusSeconds(3601);
         listings.expire().join();
         payments.pump().join();
-        assertEquals(11045, balance(seller));
+        assertEquals(10945, balance(seller));
         assertEquals(1, rows(buyer, View.PICKUP).size());
     }
 
@@ -502,13 +503,313 @@ final class MarketTest {
         var query = Query.of(View.MARKET);
         var page = catalog.browse(other, query).join();
         assertEquals(10000, page.rows().total());
-        assertEquals(112, page.rows().items().size());
+        assertEquals(28, page.rows().items().size());
         assertEquals(10000, page.rows().items().getFirst().id());
-        assertEquals(5000, page.counts().count(View.MARKET, Category.MINERAL));
-        var filtered = catalog.browse(other, query.search("钻石").choose(Category.MINERAL).window(90000)).join();
+        assertEquals(5000, page.counts().count(Category.MINERAL));
+        var filtered = catalog.browse(other, query.choose(Category.MINERAL).window(90000)).join();
         assertEquals(5000, filtered.rows().total());
-        assertEquals(5000 % 112, filtered.rows().items().size());
+        assertEquals(5000 % 28, filtered.rows().items().size());
         assertEquals(sample.id(), filtered.rows().items().getLast().id());
         assertEquals(0, catalog.browse(other, query.choose(Category.FOOD)).join().rows().total());
     }
+@Test
+    void typedNameSuspendsCategoriesAndViewChangesKeepFilters() {
+        list(seller, false);
+        list(other, true);
+        var q = Query.of(View.FIXED).select(Set.of(Category.FOOD, Category.MAGIC)).order(1, false);
+        assertEquals(0, catalog.browse(buyer, q).join().rows().total());
+        var hit = q.search("钻石");
+        assertEquals(1, catalog.browse(buyer, hit).join().rows().total());
+        assertFalse(hit.filtered());
+        assertEquals(1, catalog.browse(buyer, hit.saleMode(View.AUCTIONS)).join().rows().total());
+        assertEquals(q, hit.saleMode(View.REQUESTS).saleMode(View.FIXED).search(""));
+        assertEquals(0, catalog.browse(buyer, hit.search("")).join().rows().total());
+        assertEquals(0, catalog.browse(buyer, q.search(seller.name())).join().rows().total());
+    }
+
+    @Test
+    void directoryExcludesSelfAndCountsAllTypesOnlyWhileLive() {
+        list(buyer, false);
+        var sale = list(seller, false);
+        var auction = list(seller, true);
+        listings.funding.request(draft(seller, false)).join();
+        var page = catalog.directory(buyer, "", 0, true, 0).join().rows();
+        assertEquals(1, page.total());
+        assertEquals(new Trader(seller, "", 1, 1, 1), page.items().getFirst());
+        assertEquals(0, catalog.directory(buyer, "钻石", 1, true, 0).join().rows().total());
+        assertEquals(1, catalog.directory(buyer, "LiC", 0, false, 0).join().rows().total());
+        var shop = catalog.browse(buyer, Query.of(View.MARKET).bySeller(seller)).join().rows();
+        assertEquals(3, shop.total());
+        assertEquals(List.of(sale, auction), shop.items().subList(0,2));
+        assertEquals(shop.items(), rows(seller, View.MINE));
+        assertEquals(0, catalog.directory(seller, "Alice", 0, true, 0).join().rows().total());
+        time = time.plus(Duration.ofDays(8));
+        assertEquals(0, catalog.directory(buyer, "", 0, true, 0).join().rows().total());
+    }
+
+    @Test
+    void headHasExactlyThreeNavigationStates() {
+        assertEquals("进入 Alice 的店铺", TradeMenus.headHint(TradeMenus.Origin.PUBLIC, "Alice"));
+        assertEquals("你已经在这家店铺里了", TradeMenus.headHint(TradeMenus.Origin.SHOP, "Alice"));
+        assertEquals("这是你自己的商铺", TradeMenus.headHint(TradeMenus.Origin.SELF, "Alice"));
+        assertEquals(View.AUCTIONS, BrowseMenus.next(View.FIXED));
+        assertEquals(View.REQUESTS, BrowseMenus.next(View.AUCTIONS));
+        assertEquals(View.DIRECTORY, BrowseMenus.next(View.REQUESTS));
+        assertEquals(View.FIXED, BrowseMenus.next(View.DIRECTORY));
+    }
+
+    @Test
+    void requestNeverGivesAwaySampleAndPaysOnlyAfterHandoff() {
+        listings.funding.request(draft(buyer, false)).join();
+        Lot order = rows(buyer, View.MINE).getFirst();
+        assertTrue(order.demand());
+        assertEquals(8900, balance(buyer));
+        assertEquals(0, rows(other,View.FIXED).size());
+        assertEquals(1, rows(other,View.REQUESTS).size());
+        denied(listings.purchase(seller, order, order.price()));
+        denied(listings.reserveSupply(buyer, order, new byte[]{1}));
+        long token = listings.reserveSupply(seller, order, new byte[]{1, 2}).join();
+        denied(listings.reserveSupply(other, order, new byte[]{2}));
+        assertEquals(10000, balance(seller));
+        assertTrue(rows(buyer, View.PICKUP).isEmpty());
+        listings.supplied(order.id(), token, true).join();
+        denied(listings.supplied(order.id(), token, true));
+        assertEquals(10950, balance(seller));
+        assertEquals(8900, balance(buyer));
+        assertEquals(950, catalog.account(seller).join().income());
+        assertEquals(1000, catalog.account(buyer).join().spent());
+        Lot sold = rows(buyer, View.BOUGHT).getFirst();
+        assertEquals(sold, rows(seller, View.SOLD).getFirst());
+        assertArrayEquals(new byte[]{1,2}, listings.reserve(buyer,sold).join().data());
+    }
+
+    @Test
+    void interruptedSupplyIsQuarantinedAndReconciledExactlyOnce() {
+        listings.funding.request(draft(buyer, false)).join();
+        Lot order = rows(buyer, View.MINE).getFirst();
+        long token = listings.reserveSupply(seller,order,new byte[]{9}).join();
+        restart();
+        assertTrue(listings.uncertain().join().getFirst().contains(seller.key()));
+        listings.reconcile(order.id(),token,true).join();
+        denied(listings.reconcile(order.id(),token,true));
+        assertEquals(10950,balance(seller));
+        assertArrayEquals(new byte[]{9},listings.reserve(buyer,lot(order.id())).join().data());
+    }
+
+    @Test
+    void unpaidListingNeverOpensAndFailedRequestNeverCreatesItem() {
+        balances.put(seller.id(),0L);
+        long id = listings.stage(draft(seller,false)).join();
+        denied(listings.staged(id,true));
+        assertTrue(rows(other, View.FIXED).isEmpty());
+        assertEquals(1, rows(seller,View.PICKUP).size());
+        denied(listings.funding.request(draft(seller,false)));
+        assertEquals(1, rows(seller,View.PICKUP).size());
+        assertTrue(rows(other,View.REQUESTS).isEmpty());
+    }
+
+    @Test
+    void requestRepricingExpiryAndRelistConserveEscrow() {
+        listings.funding.request(draft(buyer,false)).join();
+        var first = rows(buyer,View.MINE).getFirst();
+        listings.price(buyer, first, 1400).join();
+        assertEquals(8500,balance(buyer));
+        denied(listings.reserveSupply(seller,first,new byte[]{2}));
+        listings.price(buyer, lot(first.id()), 800).join();
+        assertEquals(9100,balance(buyer));
+        time = time.plus(Duration.ofDays(8));
+        listings.expire().join();
+        payments.pump().join();
+        assertEquals(9900,balance(buyer));
+        var returned = rows(buyer,View.PICKUP).getFirst();
+        denied(listings.reserve(buyer,returned));
+        listings.funding.renew(buyer,returned,rules,500).join();
+        assertEquals(9000,balance(buyer));
+        listings.cancel(buyer,lot(first.id()),false).join();
+        assertEquals(9800,balance(buyer));
+        listings.dismiss(buyer,lot(first.id())).join();
+        assertTrue(rows(buyer,View.PICKUP).isEmpty());
+    }
+
+    @Test
+    void priceAndPaidRenewalInvalidateOlderConcurrentCheckouts() {
+        var first = list(seller,false);
+        time = time.plus(Duration.ofDays(2));
+        listings.price(seller,first,1200).join();
+        var repriced = lot(first.id());
+        listings.funding.renew(seller,repriced,rules,500).join();
+        var renewed = lot(first.id());
+        assertEquals(time.plus(Duration.ofDays(7)).toEpochMilli(), renewed.ends());
+        assertEquals(9800,balance(seller));
+        denied(listings.funding.renew(seller,repriced,rules,500));
+        var requests = new ArrayList<CompletableFuture<Void>>();
+        for (int n=0;n<16;n++) {
+            Lot stale = n%2==0 ? first : repriced;
+            requests.add(CompletableFuture.runAsync(() -> denied(listings.purchase(buyer, stale, stale.price()))));
+        }
+        CompletableFuture.allOf(requests.toArray(CompletableFuture[]::new)).join();
+        assertEquals(10000, balance(buyer));
+        assertEquals(9800,balance(seller));
+        time = time.plus(Duration.ofDays(8));
+        listings.expire().join();
+        var returned = lot(first.id());
+        listings.funding.renew(seller,returned,rules,500).join();
+        denied(listings.reserve(seller,returned));
+        assertEquals(9700,balance(seller));
+        assertEquals(State.OPEN,lot(first.id()).state());
+    }
+
+    @Test
+    void lateBidsCheckMinimumAtCommitAndRestartClockOnlyOnSuccess() {
+        var first = list(seller,true);
+        balances.put(buyer.id(),100000L);
+        balances.put(other.id(),100000L);
+        time = Instant.ofEpochMilli(first.ends()-61000);
+        listings.purchase(buyer,first,1100).join();
+        var live = lot(first.id());
+        assertEquals(first.ends(),live.ends());
+        time = time.plusSeconds(12);
+        denied(listings.purchase(other,live,1200));
+        denied(listings.purchase(other,live,11099));
+        assertEquals(100000,balance(other));
+        assertEquals(live.ends(),lot(live.id()).ends());
+        listings.purchase(other,live,11100).join();
+        assertEquals(100000,balance(buyer));
+        var last=lot(live.id());
+        assertEquals(time.toEpochMilli()+60000,last.ends());
+        time = time.plusSeconds(47);
+        listings.purchase(buyer,last,21100).join();
+        assertEquals(time.toEpochMilli()+60000,lot(first.id()).ends());
+        assertEquals(100000,balance(other));
+        assertArrayEquals(new int[]{100,500,1000},AuctionMenu.steps(true));
+        assertArrayEquals(new int[]{1,10,100},AuctionMenu.steps(false));
+    }
+
+    @Test
+    void chargingTermsSurviveTimeoutAndConfigurationEdits() {
+        var first=list(seller,false);
+        loseNextReceipt.set(true);
+        assertThrows(CompletionException.class,()->listings.funding.renew(seller,first,rules,500).join());
+        assertEquals(9800,balance(seller));
+        restart();
+        time=time.plusSeconds(25);
+        payments.pump().join();
+        assertEquals(9800,balance(seller));
+        assertEquals(State.OPEN,lot(first.id()).state());
+        assertEquals(2,receipts.size());
+        config.set("listing.publish-fee","0");
+        assertThrows(MarketException.class,this::load);
+        config.set("listing.publish-fee","1");
+        config.set("auction.fixed-hours",3);
+        assertThrows(MarketException.class,this::load);
+        config.set("auction.fixed-hours",2);
+        assertEquals(120,load().minutes());
+        config.set("auction.fixed-hours",null);
+        config.set("listing.publish-fee",null);
+        config.set("listing.renew-fee",null);
+        config.set("auction.default-minutes",10080);
+        assertEquals(60,load().minutes());
+        assertEquals(100,load().publishFee());
+        assertEquals(100,load().renewFee());
+    }
+
+
+@Test
+    void simultaneousSupplyReservesOneHandAndOnePayout() throws Exception {
+        listings.funding.request(draft(buyer,false)).join();
+        var live=rows(buyer,View.MINE).getFirst();
+        try (var executor = Executors.newFixedThreadPool(6)) {
+            var attempts = new ArrayList<Future<Long>>();
+            for (int i=0;i<12;i++) attempts.add(executor.submit(() -> {
+                try { return listings.reserveSupply(seller, live, new byte[]{1}).join(); }
+                catch (CompletionException e) { assertInstanceOf(MarketException.class,e.getCause()); return 0L; }
+            }));
+            List<Long> won=new ArrayList<>();
+            for (var task:attempts) { long id=task.get(); if (id>0) won.add(id); }
+            assertEquals(1,won.size());
+            listings.supplied(live.id(),won.getFirst(),true).join();
+            assertEquals(10950,balance(seller));
+            assertEquals(1,rows(buyer,View.PICKUP).size());
+            assertEquals(2,receipts.size());
+        }
+    }
+
+    @Test
+    void cancelledSaleCannotBeBoughtAndFailedRenewalDoesNotExtend() {
+        var first=list(seller,false);
+        balances.put(seller.id(),0L);
+        time=time.plus(Duration.ofDays(3));
+        denied(listings.funding.renew(seller,first,rules,500));
+        var same=lot(first.id());
+        assertEquals(first.ends(),same.ends());
+        assertEquals(State.OPEN,same.state());
+        listings.cancel(seller,same,false).join();
+        denied(listings.purchase(buyer,same,1000));
+        var returned=lot(first.id());
+        denied(listings.funding.renew(seller,returned,rules,500));
+        assertEquals(State.READY,lot(first.id()).state());
+        assertEquals(10000,balance(buyer));
+    }
+
+    @Test
+    void declinedFinalMinuteBidDoesNotExtendOrRefundLeader() {
+        var first=list(seller,true);
+        listings.purchase(buyer,first,1100).join();
+        var high=lot(first.id());
+        time=Instant.ofEpochMilli(first.ends()-49000);
+        denied(listings.purchase(other,high,11100));
+        assertEquals(first.ends(),lot(first.id()).ends());
+        assertEquals(buyer,lot(first.id()).bidder());
+        assertEquals(8900,balance(buyer));
+        time=time.plusSeconds(50);
+        listings.expire().join();
+        payments.pump().join();
+        assertEquals(1,rows(buyer,View.PICKUP).size());
+    }
+
+    @Test
+    void feeLostReceiptNeverChargesTwiceAndCannotMintSample() {
+        loseNextReceipt.set(true);
+        assertThrows(CompletionException.class,()->listings.funding.request(draft(buyer,false)).join());
+        assertEquals(8900,balance(buyer));
+        restart();
+        time=time.plusSeconds(20);
+        payments.pump().join();
+        assertEquals(8900,balance(buyer));
+        assertEquals(1,receipts.size());
+        var request=rows(buyer,View.MINE).getFirst();
+        var handoff=listings.reserveSupply(seller,request,new byte[]{2}).join();
+        listings.supplied(request.id(),handoff,false).join();
+        assertTrue(rows(buyer,View.PICKUP).isEmpty());
+        assertEquals(10000,balance(seller));
+        listings.cancel(buyer,lot(request.id()),false).join();
+        assertEquals(9900,balance(buyer));
+        denied(listings.reserve(buyer,lot(request.id())));
+    }
+
+    @Test
+    void listingFeeReceiptIsRecoveredAfterRestart() {
+        long id=listings.stage(draft(seller,false)).join();
+        loseNextReceipt.set(true);
+        assertThrows(CompletionException.class,()->listings.staged(id,true).join());
+        assertEquals(State.CHARGING,lot(id).state());
+        restart();
+        time=time.plusSeconds(20);
+        payments.pump().join();
+        assertEquals(State.OPEN,lot(id).state());
+        assertEquals(9900,balance(seller));
+        assertEquals(1,receipts.size());
+    }
+
+    @Test
+    void ownerCannotExtendAuctionWithBidOrChooseArbitraryDuration() {
+        var sample=draft(seller,true);
+        denied(listings.stage(new Draft(seller,null,sample.goods(),1000,30,500,rules)));
+        denied(listings.stage(new Draft(seller,null,sample.goods(),1000,720,500,rules)));
+        var first=list(seller,true);
+        listings.purchase(buyer,first,1200).join();
+        denied(listings.funding.renew(seller,lot(first.id()),rules,500));
+        assertEquals(9900,balance(seller));
+    }
+
 }

@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'cn.hotcoco.market'
-version = '0.2.0'
+version = '0.3.0'
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(25)
 
@@ -20,7 +20,7 @@ configurations {
     compileOnly.extendsFrom server
     testImplementation.extendsFrom server
 }
-def kits = ['HotcocoAPI-0.5.0', 'HotcocoEconomy-0.2.0'].collect { file("libs/${it}-sdk.jar") }
+def kits = ['HotcocoAPI-0.6.0', 'HotcocoEconomy-0.2.0'].collect { file("libs/${it}-sdk.jar") }
 dependencies {
     server files(kits)
     server('fun.bm.lophine:lophine-api:26.3.build.1094-stable') { transitive = false }

@@ -28,7 +28,10 @@ final class RuleEditor {
         MAX_LISTINGS("每人上架上限", "listing.limit-per-player", r -> "" + r.maxListings()),
         HOURS("一口价保留小时", "listing.duration-hours", r -> "" + r.hours()),
         AUCTIONS("允许发起新拍卖", "auction.enabled", r -> r.auctions() ? "开启" : "关闭"),
-        BID_STEP("最低加价", "auction.bid-step", r -> amount(r, r.step()));
+        BID_STEP("最低加价", "auction.bid-step", r -> amount(r, r.step())),
+        PUBLISH_FEE("上架费", "listing.publish-fee", r -> amount(r, r.publishFee())),
+        RENEW_FEE("延期费", "listing.renew-fee", r -> amount(r, r.renewFee())),
+        FIXED_HOURS("固定拍卖小时（1 或 2）", "auction.fixed-hours", r -> Integer.toString(r.minutes() / 60));
 
         final String title;
         final String path;
@@ -44,7 +47,7 @@ final class RuleEditor {
             if (this == AUCTIONS) return !current.auctions();
             require(typed.matches("[0-9]{1,16}(?:[.][0-9]{1,6})?"), "请输入非负数字，百分比不用写 %。");
             return switch (this) {
-                case FIXED, BASE, STEP, CAP, CREATE, RENAME, BID_STEP -> typed;
+                case FIXED, BASE, STEP, CAP, CREATE, RENAME, BID_STEP, PUBLISH_FEE, RENEW_FEE -> typed;
                 default -> {
                     require(typed.matches("[0-9]{1,8}"), "请输入正整数或零。");
                     yield Integer.parseInt(typed);

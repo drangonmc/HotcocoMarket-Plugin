@@ -1,6 +1,9 @@
 package cn.hotcoco.market;
 
 import cn.hotcoco.api.ui.*;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 
@@ -51,29 +54,45 @@ abstract class Menu {
             case "重载设置" -> "⟲";
             case "异常核对" -> "⚠";
             case "管理下架" -> "☒";
-            case "输入拍卖时长" -> "⌚";
+            case "刷新市场", "刷新列表" -> "↻";
+            case "固定拍卖时长" -> "⌚";
             default -> "✧";
         };
         return UiButton.of(icon, mark, label);
     }
-    ChestMenu.Builder child(String title, Consumer<Player> back) {
-        String[] parts = title.split(" · ", 2);
-        return child("✦", parts[0], parts.length > 1 ? parts[1] : "市场", back);
+    Component gold(long value) { return Component.text(money(value), NamedTextColor.GOLD); }
+    Component titleGold(long value) { return Component.text(money(value), ChestTitle.GOLD); }
+
+    static String caption(String title) {
+        return title.replace('[', '［').replace(']', '］').replace('§', ' ').strip();
     }
-    ChestMenu.Builder child(String symbol, String title, String status, Consumer<Player> back) {
-        return ChestMenu.child(ChestTitle.of(symbol, title, status, ChestTitle.TEAL), back, this::home)
-            .guide(GuideBook.builder(title + "说明", "导航", "左上角返回上一级，底部星星回市场")
-                .command("/market").build());
+
+    static UiButton.Builder head(User user, String symbol, String name) {
+        return UiButton.of(Material.PLAYER_HEAD, symbol, name).skin(user.id());
+    }
+
+    static ItemStack glow(Material type, boolean active) {
+        var item = new ItemStack(type);
+        item.editMeta(meta -> meta.setEnchantmentGlintOverride(active));
+        return item;
+    }
+
+    ChestMenu.Builder child(Player viewer, String symbol, String title, String status, Consumer<Player> back) {
+        return ChestMenu.child(app.skin.title(viewer, ChestTitle.of(symbol, title, status, ChestTitle.TEAL), 6), back, this::home);
     }
     void open(Player p, ChestMenu.Builder menu) { open(p, menu, "use"); }
     void open(Player p, ChestMenu.Builder menu, String permission) {
-        app.ui.open(app.plugin, p, menu.access(player -> can(player, permission)).build());
+        var built = menu.access(player -> can(player, permission)).build();
+        app.ui.open(app.plugin, p, built);
     }
-    void confirm(
-        Player p, String label, UiButton subject, String permission, Consumer<Player> back, Consumer<Player> perform) {
-        app.ui.confirm(app.plugin, p,
-            new Confirmation(ChestTitle.of("⚠", label, "请核对", ChestTitle.RED), subject, back, this::home,
-                who -> can(who, permission), who -> safe(who, () -> perform.accept(who)), back));
+    void confirm(Player p, String label, UiButton subject, String permission, Consumer<Player> back, Consumer<Player> perform) {
+        confirm(p, label, subject, permission, back, perform, Component.text("请核对", ChestTitle.RED));
+    }
+    void confirm(Player p, String label, UiButton subject, String permission, Consumer<Player> back, Consumer<Player> perform,
+                 Component status) {
+        var menu = new Confirmation(app.skin.title(p, ChestTitle.of("⚠", label, status), 3), subject, back, this::home,
+            who -> can(who, permission), who -> safe(who, () -> perform.accept(who)), back).menu();
+        app.ui.open(app.plugin, p, menu);
     }
     void ask(Player p, String title, String current, Consumer<Player> back, BiConsumer<Player, String> action) {
         app.input.open(p, title, "value", title, current, "use", back, action);
@@ -100,18 +119,23 @@ abstract class Menu {
         });
     }
 
-    void sections(ChestMenu.Builder menu, Window<?> page, BiConsumer<Player, Integer> select) {
-        if (page.start() > 0)
-            menu.button(46,
-                icon(Material.BOOK, "前一组")
-                    .description("每组最多 " + Window.SIZE + " 条")
-                    .left("看前一组", p -> select.accept(p, page.start() - Window.SIZE))
-                    .build());
-        if (page.start() + Window.SIZE < page.total())
-            menu.button(52,
-                icon(Material.BOOK, "后一组")
-                    .description("共 " + page.total() + " 条 · 每组 " + Window.SIZE + " 条")
-                    .left("看后一组", p -> select.accept(p, page.start() + Window.SIZE))
-                    .build());
+    // 112 条及以下由 0.6.0 在原窗口翻页。更大的列表按 28 条查询，仍只在同一对角落放可用导航。
+    void sections(ChestMenu.Builder menu, Window<?> rows, BiConsumer<Player, Integer> select) {
+        if (rows.total() <= Window.SIZE) return;
+        int last = (rows.total() - 1) / 28;
+        int page = rows.start() / 28;
+        for (boolean forward : new boolean[] {false, true}) {
+            int next = page + (forward ? 1 : -1);
+            if (next < 0 || next > last) continue;
+            int end = forward ? last : 0;
+            String hint = "前往第 " + (next + 1) + " 页";
+            Consumer<Player> turn = who -> select.accept(who, next * 28);
+            menu.button(forward ? 53 : 45, UiButton.of(Material.ARROW, forward ? "▶" : "◀",
+                    forward ? "下一页" : "上一页", UiTone.PAGE)
+                .badge((page + 1) + " / " + (last + 1))
+                .on(UiClick.LEFT, hint, UiSound.PAGE, turn).on(UiClick.RIGHT, hint, UiSound.PAGE, turn)
+                .on(UiClick.SHIFT_LEFT, forward ? "直达末页" : "直达首页", UiSound.PAGE,
+                    who -> select.accept(who, end * 28)).build());
+        }
     }
 }

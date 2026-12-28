@@ -35,6 +35,23 @@ final class InventoryBridge {
         return true;
     }
 
+    CompletableFuture<Void> supply(Player p, Lot lot, ItemStack sample) {
+        ItemStack expected = p.getInventory().getItemInMainHand().clone();
+        MarketException.require(Menu.can(p, "sell") && expected.isSimilar(sample)
+            && expected.getAmount() >= lot.quantity() && sample.getAmount() == lot.quantity(),
+            "主手需要与样品完全相同的物品，数量至少 " + lot.quantity() + " 个。");
+        byte[] goods = expected.asQuantity(lot.quantity()).serializeAsBytes();
+        return listings.reserveSupply(Menu.user(p), lot, goods).thenCompose(token ->
+            onOwner(p, () -> {
+                if (!p.isOnline() || p.isDead() || !Menu.can(p, "sell")
+                    || !expected.equals(p.getInventory().getItemInMainHand())) return false;
+                int remaining = expected.getAmount() - lot.quantity();
+                p.getInventory().setItemInMainHand(remaining == 0 ? null : expected.asQuantity(remaining));
+                return true;
+            }).thenCompose(moved -> listings.supplied(lot.id(), token, moved)
+                .thenRun(() -> MarketException.require(moved, "主手或权限已变化，未交货。"))));
+    }
+
     CompletableFuture<Void> collect(Player p, Lot lot) {
         return listings.reserve(Menu.user(p), lot).thenCompose(move -> {
             var transfer = onOwner(p, () -> putInBackpack(p, lot, move.data()));
