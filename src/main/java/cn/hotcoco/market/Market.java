@@ -19,6 +19,7 @@ final class Market {
     final ListingMenu editor;
     final AuctionMenu auction;
     final MarketSkin skin;
+    final MarketWindows windows;
     final MarketInput input;
     final PersonalMenus personal;
 
@@ -36,6 +37,7 @@ final class Market {
         trade = new TradeMenus(this);
         input = new MarketInput(plugin);
         skin = new MarketSkin(plugin);
+        windows = new MarketWindows(plugin, skin);
         editor = new ListingMenu(this);
         auction = new AuctionMenu(this);
         personal = new PersonalMenus(this);

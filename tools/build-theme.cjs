@@ -1,4 +1,4 @@
-const models=new Set(['filter', 'sort', 'search', 'refresh', 'sell', 'mine', 'bids', 'pickup', 'history', 'shop', 'admin', 'back', 'home', 'server', 'confirm', 'cancel', 'all', 'blocks', 'gear', 'food', 'mineral', 'magic', 'inventory', 'publish', 'price', 'quantity', 'reset', 'buy', 'bid', 'withdraw', 'remove']);
+const models=new Set(['filter', 'sort', 'search', 'refresh', 'sell', 'mine', 'bids', 'pickup', 'history', 'shop', 'admin', 'back', 'home', 'server', 'confirm', 'cancel', 'all', 'blocks', 'gear', 'food', 'mineral', 'magic', 'inventory', 'publish', 'price', 'quantity', 'reset', 'buy', 'bid', 'withdraw', 'remove', 'alerts']);
 // HotcocoMarket · 木色小铺 A 主题。功能图标按 16×16 绘制。
 // Node 24，无外部依赖。运行 node tools/build-theme.cjs 生成 build/theme 资源包目录。
 const fs = require('node:fs'), path = require('node:path'), z = require('node:zlib');
@@ -251,7 +251,11 @@ icon('inventory','▦','物品概览',()=>{
 });
 icon('income','↗','累计售出',()=>{coin(1,8);coin(7,7);overlay(()=>{line(2,7,5,4,'m');line(5,4,7,6,'m');line(7,6,12,1,'a',2);box(9,1,13,2,'m');box(12,1,13,5,'a')})});
 icon('permit','☏','允许合作邀请',()=>{envelope();cut(7,7,14,14,'d');check(7,8,'m')});
-icon('alerts','♫','收款提醒',()=>{line(8,3,13,1,'e',2);box(8,4,9,10,'t');box(13,3,14,8,'t');cut(10,7,14,10,'a');cut(5,10,9,13,'a');box(11,7,13,7,'m');overlay(()=>{coin(1,5)})});
+icon('alerts','钟','收款提醒',()=>{stamp(1,0,
+ '......bb......','.....byyb.....','.....bggb.....','....bbbbbb....',
+ '...byppyygb...','..byppyyyggb..','..bypywwwggb..','..bypywwwggb..',
+ '..byyyyyyggb..','..byyyyyyggb..','.byyyyyyygggb.','bllllllllllllb',
+ 'bggggggggggggb','.bbbbbbbbbbbb.','.....bygb.....','......bb......')});
 icon('help_sell','①','如何出售',()=>{sheet();arrow(7,6,'t');box(5,10,6,10,'w')});
 icon('help_auction','②','拍卖规则',()=>{sheet();box(8,6,13,12,'w');box(9,7,12,11,'y');box(10,8,10,9,'d');box(10,9,11,9,'d')});
 icon('help_pickup','③','安全领取',()=>{sheet();cut(7,9,14,14,'b');box(8,9,13,12,'o');box(10,9,11,11,'p')});
@@ -339,7 +343,7 @@ const createArt=(w,h,fn)=>{
  return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',Buffer.concat([num(w),num(h),Buffer.from([8,6,0,0,0])])),chunk('IDAT',z.deflateSync(pix,{level:9})),chunk('IEND',Buffer.alloc(0))])
 }
 const providers=[{type:'space',advances:{'\ue001':-8,' ':0,'\ue002':-169}}]
-for (let rows of [3,5,6]){
+for (let rows of [3,4,5,6]){
  const height=rows*18+23
  let image=createArt(176,height,(rect)=>{
   rect(0,0,176,height,'271913');rect(1,1,174,height-2,'835030')
@@ -382,7 +386,7 @@ for(const layer of ['background','frame']){
  file(name,img)
  json(name+'.mcmeta',{gui:{scaling:{type:'nine_slice',width:32,height:32,border:9,stretch_inner:true}}})
 }
-write(path.join(pack,'pack.mcmeta'),JSON.stringify({pack:{description:"HotcocoMarket 0.3.0 · 暖木交易所 / 26.3",min_format:[97,1],max_format:[97,1]}},null,2))
+write(path.join(pack,'pack.mcmeta'),JSON.stringify({pack:{description:"HotcocoMarket 0.3.1 · 暖木交易所 / 26.3",min_format:[97,1],max_format:[97,1]}},null,2))
 fs.copyFileSync(path.join(pack,'assets/hotcoco_market/textures/item/shop.png'),path.join(pack,'pack.png'))
 for(const id of models)if(!fs.existsSync(path.join(pack,'assets/hotcoco_market/items',id+'.json')))throw Error(id)
 console.log('PASS wood panels and model targets',models.size)

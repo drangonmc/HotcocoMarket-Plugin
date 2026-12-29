@@ -1,5 +1,6 @@
 package cn.hotcoco.market;
 
+import static cn.hotcoco.market.MarketStyle.Role.*;
 import cn.hotcoco.api.ui.*;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -26,8 +27,9 @@ final class TradeMenus extends Menu {
     }
 
     void detail(Player p, Lot lot, Consumer<Player> back, Origin origin) {
+        var source = app.windows.origin(p);
         app.catalog.detail(lot).whenComplete((data, error) -> app.plugin.later(p, () -> {
-            if (!can(p, "use")) return;
+            if (!source.getAsBoolean() || !can(p, "use")) return;
             if (error != null) {
                 app.plugin.problem(p, error);
                 back.accept(p);
@@ -46,7 +48,7 @@ final class TradeMenus extends Menu {
                 .field("编号", "#" + lot.id()).warning(lot.demand() ? "供货时主手物品须与样品完全一致"
                     : lot.auction() ? "出价后托管金额，被超过时全额退回" : "购买整份，成交后在领取箱取货").build());
 
-        var owner = head(lot.seller(), "☞", lot.seller().name()).description(
+        var owner = head(lot.seller(), lot.seller().name()).description(
             detail.profile().bio().isBlank() ? "个人交易店铺" : detail.profile().bio());
         String hint = headHint(origin, lot.seller().name());
         Consumer<Player> here = who -> detail(who, lot, back, origin);
@@ -55,9 +57,9 @@ final class TradeMenus extends Menu {
         menu.button(11, owner.build());
         menu.button(13, physical(lot, original).field("分类", lot.category().title).build());
 
-        var price = UiButton.of(GOLD_INGOT, "¤", "价格与交易明细", UiTone.ACTIVE)
+        var price = PRICE.icon(GOLD_INGOT, "价格与交易明细")
             .field("方式", lot.mode().title).field("整份总价", gold(lot.price()))
-            .field("剩余", BrowseMenus.remaining(lot)).field("锁定税率", Rules.Tax.percent(lot.rate()));
+            .field("剩余", BrowseMenus.remaining(lot.ends() - app.db.clock.millis())).field("锁定税率", Rules.Tax.percent(lot.rate()));
         if (lot.auction()) price.field("领先者", lot.bidder() == null ? "暂无" : lot.bidder().name());
         if (lot.demand() || own) price.field(lot.demand() ? "供货人税后所得" : "税后入账", gold(lot.price()-lot.fee()));
         menu.button(15, price.build());
@@ -65,26 +67,26 @@ final class TradeMenus extends Menu {
         if (own) {
             boolean editable = lot.bidder() == null && can(p, "sell");
             String reason = lot.bidder() != null ? "已有出价，不能改动拍卖" : "无寄售权限";
-            var adjust = icon(GOLD_INGOT, "调整总价").field("当前总价", gold(lot.price()));
+            var adjust = PRICE.icon(GOLD_INGOT, "调整总价").field("当前总价", gold(lot.price()));
             menu.button(29, editable ? adjust.left("输入新总价", who -> changePrice(who, lot, original, here, back)).build()
                 : adjust.locked(reason));
-            var extension = UiButton.of(glow(CLOCK, lot.ends()-app.db.clock.millis() < 86400000), "↻", "付费延期", UiTone.ACTIVE)
+            var extension = PRICE.icon(glow(CLOCK, lot.ends()-app.db.clock.millis() < MarketStyle.NEAR_END), "付费延期")
                 .field("费用", gold(rules().renewFee())).field("重置为", duration(lot, rules()));
             menu.button(31, editable ? extension.left("核对延期费用", who -> renew(who, lot, here)).build()
                 : extension.locked(reason));
-            var remove = UiButton.of(RED_DYE, "↓", "下架退回", UiTone.DANGER);
+            var remove = RISK.icon(RED_DYE, "下架退回");
             menu.button(33, lot.bidder() == null ? remove.left("核对下架", who -> cancel(who, lot, original, false, back)).build()
                 : remove.locked(reason));
         } else {
             String action = lot.demand() ? "确认出售" : lot.auction() ? "进入拍卖出价" : "确认购买";
-            var trade = UiButton.of(glow(EMERALD, true), "✔", action, UiTone.SUCCESS).field("整份总价", gold(lot.price()));
+            var trade = (lot.auction() ? PRICE : ACTION).icon(glow(EMERALD, true), action).field("整份总价", gold(lot.price()));
             menu.button(31, can(p, lot.demand() ? "sell" : "buy") ? trade.left(action, who -> {
                 if (lot.auction()) app.auction.show(who, lot, original, here);
                 else if (lot.demand()) supply(who, lot, original, here);
                 else purchase(who, lot, original, lot.price(), here);
             }).build() : trade.locked("没有相应交易权限"));
         }
-        if (can(p, "admin")) menu.button(44, UiButton.of(BARRIER, "☒", "管理下架", UiTone.DANGER)
+        if (can(p, "admin")) menu.button(44, RISK.icon(BARRIER, "管理下架")
             .description("原物或托管本金退回原主，已有出价全额退回")
             .left("核对管理下架", who -> cancel(who, lot, original, true, back)).build());
         open(p, menu);
@@ -138,7 +140,7 @@ final class TradeMenus extends Menu {
             boolean relist = lot.returned();
             var r = quote.rules();
             long cost = relist ? r.charge(lot.price(), lot.demand()) : r.renewFee();
-            var subject = UiButton.of(CLOCK, "↻", lot.title()).badge("×" + lot.quantity())
+            var subject = AUCTION.icon(CLOCK, lot.title()).badge("×" + lot.quantity())
                 .field("重新计时", duration(lot, r)).field("费用", gold(relist ? r.publishFee() : cost))
                 .field("锁定税率", Rules.Tax.percent(relist ? quote.rate() : lot.rate()))
                 .field("合计扣款", gold(cost)).description("从付款成功时起重新计算剩余时间");
@@ -160,13 +162,13 @@ final class TradeMenus extends Menu {
     }
 
     void dismiss(Player p, Lot lot, Consumer<Player> back) {
-        confirm(p, "移除收购记录", icon(PAPER, lot.title()).description("不影响退款，移除后不能从此处重发").build(),
+        confirm(p, "移除收购记录", RISK.icon(PAPER, lot.title()).description("不影响退款，移除后不能从此处重发").build(),
             "use", back, who -> done(who, app.listings.dismiss(user(who), lot), "记录已移除。", back));
     }
 
     void collect(Player p, Lot lot, byte[] preview, Consumer<Player> back) {
         var subject = ItemPresentation.button(ItemPresentation.preview(lot.material(), preview), rules(),
-            "#" + lot.id(), lot.title(), lot.quantity(), true)
+            "#" + lot.id(), lot.title(), lot.quantity(), true, GOODS, "")
             .description("整份放入背包，需要一个空格").field("费用", "免费").build();
         confirm(p, "确认领取", subject, "use", back,
             who -> done(who, app.inventory.collect(who, lot), "已放入背包。", back));

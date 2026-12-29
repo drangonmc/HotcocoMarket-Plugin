@@ -29,6 +29,7 @@ public final class HotcocoMarket extends JavaPlugin implements Listener {
     private volatile Economy economy;
     private volatile Registration registration;
     private MarketShortcut shortcut;
+    private MarketWindows windows;
     private volatile boolean stopping;
     private final AtomicBoolean starting = new AtomicBoolean();
     private final AtomicBoolean sweeping = new AtomicBoolean();
@@ -74,6 +75,7 @@ public final class HotcocoMarket extends JavaPlugin implements Listener {
                     getLogger().info("已整理 " + count + " 份旧商品的名称和预览，中文物品索引 " + ItemNames.size() + " 条。");
                     index.refresh(true).exceptionally(problem -> { report(problem); return 0; });
                     var app = new Market(this, api.ui(), db, wallet);
+                    windows = app.windows;
                     registration = api.commands().register(
                         this, "market", "个人寄售、拍卖与定点收购", "hotcocomarket.use", new MarketCommands(app));
                     getServer().getAsyncScheduler().runAtFixedRate(this, task -> sweep(app), 1, 10, TimeUnit.SECONDS);
@@ -153,6 +155,7 @@ public final class HotcocoMarket extends JavaPlugin implements Listener {
     @Override
     public void onDisable() {
         stopping = true;
+        if (windows != null) windows.shutdown();
         if (shortcut != null) shortcut.close();
         if (registration != null) registration.close();
         registration = null;

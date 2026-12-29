@@ -9,9 +9,9 @@ import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
 import org.bukkit.event.*;
-import org.bukkit.event.inventory.*;
 import org.bukkit.event.player.*;
-import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
+import cn.hotcoco.api.ui.UiButton;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -43,17 +43,23 @@ final class MarketSkin implements Listener {
         if (event.getStatus() == PlayerResourcePackStatusEvent.Status.SUCCESSFULLY_LOADED)
             loaded.add(p.getUniqueId());
         else if (loaded.remove(p.getUniqueId())) plugin.later(p, () -> {
-            if (owns(p)) p.closeInventory();
+            if (wood(p.getOpenInventory().title())) p.closeInventory();
         });
     }
     @EventHandler public void quit(PlayerQuitEvent event) { loaded.remove(event.getPlayer().getUniqueId()); }
 
     Component title(Player p, Component title, int rows) {
-        if (!loaded.contains(p.getUniqueId()) || !(title instanceof TextComponent head)) return title;
+        if (!(title instanceof TextComponent head)) return title;
         var parts = new ArrayList<>(head.children());
         if (parts.size() != 4) return title;
+        // 浅色箱子标题保留深色正文，状态和金额使用市场强调色。
+        head = head.color(MarketStyle.BRAND);
+        parts.set(0, parts.getFirst().color(net.kyori.adventure.text.format.TextColor.color(0x30251F)));
+        parts.set(1, parts.get(1).color(MarketStyle.DIM));
+        parts.set(3, parts.get(3).color(MarketStyle.DIM));
+        if (!loaded.contains(p.getUniqueId())) return head.children(parts);
         // 首字符负间距，底图绘完退回原点。保持前置规定的标题结构。
-        var background = Component.text((rows == 6 ? "\ue006" : rows == 5 ? "\ue005" : "\ue003") + "\ue002",
+        var background = Component.text(String.valueOf((char) (0xe000 + rows)) + "\ue002",
             NamedTextColor.WHITE).font(PANEL).decoration(TextDecoration.BOLD, false);
         parts.set(0, Component.empty().decorate(TextDecoration.BOLD).append(background)
             .append(Component.text(head.content(), head.color()).decoration(TextDecoration.BOLD, false))
@@ -62,55 +68,28 @@ final class MarketSkin implements Listener {
             .map(part -> part.font(Key.key("minecraft","default"))).toList()).insertion(TAG);
     }
 
-    private boolean owns(Player p) { return TAG.equals(p.getOpenInventory().title().insertion()); }
+    boolean wood(Component title) { return TAG.equals(title.insertion()); }
+    boolean available(Player p, Component title) { return !wood(title) || loaded.contains(p.getUniqueId()); }
 
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
-    public void open(InventoryOpenEvent event) {
-        if (event.getPlayer() instanceof Player p && TAG.equals(event.getView().title().insertion())) {
-            if (!loaded.contains(p.getUniqueId())) { event.setCancelled(true); return; }
-            render(event.getView().getTopInventory());
-        }
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR)
-    public void clicked(InventoryClickEvent event) {
-        if (event.getWhoClicked() instanceof Player p && owns(p)
-            && (event.getRawSlot() == 45 || event.getRawSlot() == 53))
-            p.getScheduler().execute(plugin, () -> repaint(p), null, 2L);
-    }
-
-    void repaint(Player p) { if (pack != null && owns(p)) render(p.getOpenInventory().getTopInventory()); }
-    void repaintClock(Player p) { if (pack != null && owns(p)) style(p.getOpenInventory().getTopInventory(), 8); }
-
-    private void render(Inventory top) {
-        for (int slot = 0; slot < top.getSize(); slot++) style(top, slot);
-    }
-
-    private void style(Inventory top, int slot) {
-        var stack = top.getItem(slot);
-        if (stack == null || stack.isEmpty()) return;
-        var meta = stack.getItemMeta();
-        if (!(meta.customName() instanceof TextComponent name)) return;
-        String text = name.content();
-        if (stack.getType() == Material.GRAY_STAINED_GLASS_PANE && text.isBlank()) {
-            top.setItem(slot, null);
-            return;
-        }
-        if (TOOLTIP.equals(meta.getTooltipStyle())) return;
-        meta.setTooltipStyle(TOOLTIP);
-        String icon = model(text);
-        if (icon != null && stack.getType() != Material.PLAYER_HEAD)
-            meta.setItemModel(new NamespacedKey(NS, icon));
-        var copy = stack.clone();
-        copy.setItemMeta(meta);
-        top.setItem(slot, copy);
+    ItemStack display(UiButton button, boolean wood) {
+        ItemStack stack = button.display();
+        var caption = MarketStyle.caption(button.name());
+        stack.editMeta(meta -> {
+            meta.customName(MarketStyle.name(button.name(), caption));
+            meta.lore(MarketStyle.lore(button));
+            if (!wood) return;
+            meta.setTooltipStyle(TOOLTIP);
+            if (caption.role().product() || stack.getType() == Material.PLAYER_HEAD) return;
+            String icon = model(caption.title());
+            if (icon != null) meta.setItemModel(new NamespacedKey(NS, icon));
+        });
+        return stack;
     }
 
     private static String model(String name) {
-        if (name.startsWith("#") || name.startsWith("✋") || name.startsWith("⚡ ")) return null;
-        return switch (name.substring(name.indexOf(' ') + 1)) {
+        return switch (name) {
             case "分类筛选" -> "filter";
-            case "综合排序" -> "sort";
+            case "市场指南", "店铺目录指南" -> "sort";
             case "搜索商品名", "搜索玩家名", "搜索记录" -> "search";
             case "刷新市场", "刷新列表" -> "refresh";
             case "上架物品" -> "sell";
@@ -132,6 +111,7 @@ final class MarketSkin implements Listener {
             case "矿物材料" -> "mineral";
             case "附魔药水" -> "magic";
             case "收纳容器" -> "inventory";
+            case "收款提醒" -> "alerts";
             case "核对并上架" -> "publish";
             case "精确输入售价", "精准加价" -> "price";
             case "精确输入数量" -> "quantity";

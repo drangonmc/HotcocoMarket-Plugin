@@ -1,4 +1,4 @@
-# HotcocoMarket 0.3.0 · 金额写整笔总价，保留引号。/hotcoco market reload 重读。
+# HotcocoMarket 0.3.1 · 金额写整笔总价，保留引号。/hotcoco market reload 重读。
 # 跟随 HotcocoAPI 默认数据库。首次建库后禁止直接换币种或小数位。
 currency: coin
 # 可选。必须与服务端实际分发的资源包 ID 相同。修改此段需重启，未成功加载的玩家使用原版。

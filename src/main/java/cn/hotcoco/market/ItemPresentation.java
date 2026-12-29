@@ -1,7 +1,7 @@
 package cn.hotcoco.market;
 
 import cn.hotcoco.api.ui.UiButton;
-import cn.hotcoco.api.ui.UiTone;
+import static cn.hotcoco.market.MarketStyle.Role.*;
 import io.papermc.paper.datacomponent.DataComponentType;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Material;
@@ -19,7 +19,7 @@ final class ItemPresentation {
     private ItemPresentation() {}
     private static final int LIMIT = 8192;
     private static final Set<DataComponentType> VISIBLE = Set.of(
-        ITEM_MODEL, CUSTOM_MODEL_DATA, DAMAGE, MAX_DAMAGE, UNBREAKABLE, TRIM, DYED_COLOR,
+        ITEM_MODEL, CUSTOM_MODEL_DATA, RARITY, DAMAGE, MAX_DAMAGE, UNBREAKABLE, TRIM, DYED_COLOR,
         BANNER_PATTERNS, POTION_CONTENTS, POTION_DURATION_SCALE, ENCHANTMENTS, STORED_ENCHANTMENTS,
         ATTRIBUTE_MODIFIERS, ENCHANTMENT_GLINT_OVERRIDE, FIREWORK_EXPLOSION, FIREWORKS,
         JUKEBOX_PLAYABLE, OMINOUS_BOTTLE_AMPLIFIER, TOOLTIP_STYLE, INSTRUMENT);
@@ -79,14 +79,24 @@ final class ItemPresentation {
         return new ItemStack(Material.valueOf(material));
     }
 
-    static UiButton.Builder fromOriginal(ItemStack source, Rules rules, String mark, String title, int quantity) {
-        return button(copyForDisplay(source), rules, mark, title, quantity, true);
+    static UiButton.Builder fromOriginal(ItemStack source, Rules rules, String id, String title, int quantity) {
+        return button(copyForDisplay(source), rules, id, title, quantity, true, GOODS, "");
     }
 
-    static UiButton.Builder button(ItemStack preview, Rules rules, String mark, String title, int quantity, boolean detail) {
+    static UiButton.Builder product(ItemStack preview, Rules rules, Model.Lot lot, MarketStyle.Role role) {
+        return button(preview, rules, "#" + lot.id(), lot.title(), lot.quantity(), false, role, lot.mode().title + " · ");
+    }
+
+    static UiButton.Builder button(ItemStack preview, Rules rules, String id, String title, int quantity,
+                                   boolean detail, MarketStyle.Role role, String prefix) {
         var shown = preview.asQuantity(Math.clamp(quantity, 1, preview.getMaxStackSize()));
-        var button = UiButton.of(shown, mark, title, UiTone.INFO).badge("×" + quantity)
-            .field("实际物品", ItemNames.actual(preview, rules));
+        String actual = ItemNames.actual(preview, rules);
+        boolean custom = !actual.equals(title);
+        if (role == GOODS && (custom || preview.getData(RARITY) == org.bukkit.inventory.ItemRarity.EPIC))
+            role = SPECIAL;
+        var button = role.icon(shown, prefix + title).badge("×" + quantity);
+        if (!id.isBlank()) button.badge(id);
+        if (custom) button.field("实际物品", actual);
         var potion = preview.getData(POTION_CONTENTS);
         if (potion != null) {
             float scale = preview.getDataOrDefault(POTION_DURATION_SCALE, 1f);

@@ -1,7 +1,9 @@
 package cn.hotcoco.market;
 
+import static cn.hotcoco.market.MarketStyle.Role.*;
 import cn.hotcoco.api.ui.*;
 import cn.hotcoco.economy.api.Account;
+import net.kyori.adventure.text.Component;
 import org.bukkit.entity.Player;
 import java.util.function.Consumer;
 import static cn.hotcoco.market.Catalog.*;
@@ -12,8 +14,8 @@ final class PersonalMenus extends Menu {
     PersonalMenus(Market app) { super(app); }
 
     UiButton entrance(Player viewer, int waiting, Consumer<Player> next) {
-        var button = head(user(viewer), "☺", "个人中心").description("上架、领取和查看交易记录");
-        if (waiting > 0) button.badge("待领取 " + waiting + " 份", UiTone.ACTIVE.color);
+        var button = head(user(viewer), "个人中心").description("上架、领取和查看交易记录");
+        if (waiting > 0) button.badge("待领取 " + waiting + " 份", MarketStyle.GOOD);
         return button.left("进入个人中心", next).build();
     }
 
@@ -31,30 +33,34 @@ final class PersonalMenus extends Menu {
     private void display(Player p, AccountView view, long balance, Consumer<Player> back) {
         var prefs = view.profile();
         boolean admin = can(p, "admin");
-        var overview = head(user(p), "☺", p.getName())
-            .field("钱包", gold(balance)).field("累计买入 " + view.bought() + " 笔", gold(view.spent()))
+        var overview = head(user(p), p.getName())
+            .field("钱包", gold(balance))
+            .field("累计买入", MarketStyle.number(view.bought() + " 笔 ", MarketStyle.VALUE).append(gold(view.spent())))
             .field("物品概览", "在售 " + view.selling() + " 份 · 待领 " + view.waiting() + " 份")
-            .field("累计售出 " + view.sold() + " 笔", gold(view.income()))
+            .field("累计售出", MarketStyle.number(view.sold() + " 笔 ", MarketStyle.VALUE).append(gold(view.income())))
             .field("店铺简介", prefs.bio().isBlank() ? "尚未填写" : prefs.bio())
             .left("编辑个人店铺简介", who -> ask(who, "店铺简介 · 可留空", prefs.bio(), this::center,
                 (x, text) -> update(x, prefs, new Profile(text, prefs.invitations(), prefs.alerts())))).build();
-        var menu = child(p, "☺", "个人中心", "待领取 " + view.waiting() + " 份", back)
+        var menu = ChestMenu.child(app.skin.title(p, ChestTitle.of("☺", "个人中心", "待领取 " + view.waiting() + " 份", ChestTitle.TEAL), 4), back, this::home).rows(4)
             .button(4, overview)
             .guide(GuideBook.builder("个人中心说明", "个人交易", "上排管理交易，下排取货和查账")
                 .field("交易记录", "左键查消费，右键查售出").field("领取箱", "到期退回的货物可付费重新上架").build())
-            .button(admin ? 7 : 8, UiControls.toggle(NOTE_BLOCK, "收款提醒", "在线时提示卖款及托管退款",
-                prefs.alerts(), "", who -> update(who, prefs, new Profile(prefs.bio(), prefs.invitations(), !prefs.alerts())), null))
-            .button(11, can(p, "sell") ? icon(PAPER, "上架物品").description("主手拿好待售物品或收购样品")
-                .left("进入上架页面", app.trade::sell).build() : icon(PAPER, "上架物品").locked("没有寄售权限"))
-            .button(13, icon(WRITABLE_BOOK, "我的在售").description("一口价、限时拍卖与定点收购")
+            .button(admin ? 7 : 8, NAV.icon(glow(BELL, prefs.alerts()), "收款提醒")
+                .field("状态", Component.text(prefs.alerts() ? "已开启" : "已关闭", prefs.alerts() ? MarketStyle.GOOD : MarketStyle.LABEL))
+                .description("在线时提示卖款和托管退款")
+                .on(UiClick.LEFT, prefs.alerts() ? "关闭提醒" : "开启提醒", UiSound.CHANGE,
+                    who -> update(who, prefs, new Profile(prefs.bio(), prefs.invitations(), !prefs.alerts()))).build())
+            .button(11, can(p, "sell") ? ACTION.icon(PAPER, "上架物品").description("主手拿好待售物品或收购样品")
+                .left("进入上架页面", app.trade::sell).build() : ACTION.icon(PAPER, "上架物品").locked("没有寄售权限"))
+            .button(13, ARCHIVE.icon(WRITABLE_BOOK, "我的在售").description("一口价、限时拍卖与定点收购")
                 .left("查看我的店铺", who -> app.browse.show(who, Query.of(View.MINE))).build())
-            .button(15, icon(CLOCK, "我的竞拍").left("查看领先中的拍卖", who -> app.browse.show(who, Query.of(View.BIDS))).build())
-            .button(29, icon(CHEST, "领取箱").field("待领取", view.waiting() + " 份")
+            .button(15, PRICE.icon(CLOCK, "我的竞拍").left("查看领先中的拍卖", who -> app.browse.show(who, Query.of(View.BIDS))).build())
+            .button(20, ACTION.icon(CHEST, "领取箱").field("待领取", view.waiting() + " 份")
                 .left("领取商品与退货", who -> app.browse.show(who, Query.of(View.PICKUP))).build())
-            .button(31, icon(BOOK, "交易记录").left("查看消费记录", who -> app.browse.show(who, Query.of(View.BOUGHT)))
+            .button(22, ARCHIVE.icon(BOOK, "交易记录").left("查看消费记录", who -> app.browse.show(who, Query.of(View.BOUGHT)))
                 .right("查看售出记录", who -> app.browse.show(who, Query.of(View.SOLD))).build())
-            .button(33, icon(OAK_SIGN, "我的商铺").locked("正在加紧更新中"));
-        if (admin) menu.button(8, icon(REDSTONE_TORCH, "市场管理").left("进入市场管理", this::admin).build());
+            .button(24, SHOP.icon(OAK_SIGN, "我的商铺").locked("正在加紧更新中"));
+        if (admin) menu.button(8, NAV.icon(REDSTONE_TORCH, "市场管理").left("进入市场管理", this::admin).build());
         open(p, menu);
     }
 
@@ -80,33 +86,34 @@ final class PersonalMenus extends Menu {
                         .field("下架", "打开商品详情，选择右下角管理下架")
                         .warning("先查流水和领取箱，避免重复补款").command("/market audit").build())
                     .button(4,
-                        icon(REDSTONE_TORCH, pause ? "营业中" : "暂停新交易")
+                        (pause ? ACTION : RISK).icon(REDSTONE_TORCH, pause ? "营业中" : "暂停新交易")
                             .field("在售", status.live() + " 份")
                             .field("领取箱", status.waiting() + " 份")
                             .field("待结算", status.charging() + " 笔")
                             .left("刷新状态", this::admin)
                             .build())
                     .button(11,
-                        icon(GOLD_INGOT, "新单税率")
+                        PRICE.icon(GOLD_INGOT, "新单税率")
                             .field("计税方式", tax.floating() ? "浮动" : "固定")
-                            .field("当前", Rules.Tax.percent(status.rate()))
+                            .field("当前", Component.text(Rules.Tax.percent(status.rate()), MarketStyle.MONEY))
                             .description("旧商品保留上架时的税率")
                             .left("修改税率和经营规则", this::settings)
                             .build())
                     .button(13,
-                        icon(COMPARATOR, "重载设置")
+                        NAV.icon(COMPARATOR, "重载设置")
                             .description("重新读取配置，设置有误时保留旧值")
                             .left("核对并重新读取",
                                 who -> confirm(who, "确认重载",
-                                    icon(COMPARATOR, "更新市场规则").description("新规则仅作用于后续操作").build(),
+                                    NAV.icon(COMPARATOR, "更新市场规则").description("新规则仅作用于后续操作").build(),
                                     "admin", this::admin,
                                     x -> done(x, app.plugin.reload(app.db), "已重载市场配置。", this::admin)))
                             .build())
                     .button(15,
-                        UiControls.danger(pause ? RED_DYE : LIME_DYE, pause ? "暂停新交易" : "恢复营业",
-                            "只在本次运行有效，仍可领取、退款和到期结算", "",
+                        (pause ? RISK : ACTION).icon(pause ? RED_DYE : LIME_DYE, pause ? "暂停新交易" : "恢复营业")
+                            .description("本次运行有效，仍可领取、退款和到期结算")
+                            .left("核对营业状态",
                             who -> confirm(who, "切换营业状态",
-                                icon(REDSTONE_TORCH, pause ? "暂停新交易" : "恢复营业")
+                                (pause ? RISK : ACTION).icon(REDSTONE_TORCH, pause ? "暂停新交易" : "恢复营业")
                                     .description("仍可下架、领取和自动结算")
                                     .build(),
                                 "admin", this::admin,
@@ -114,15 +121,15 @@ final class PersonalMenus extends Menu {
                                     app.db.paused = pause;
                                     app.plugin.getLogger().info(x.getName() + " 设置暂停新交易=" + pause);
                                     admin(x);
-                                })))
+                                })).build())
                     .button(30,
-                        icon(BOOK, "异常核对")
+                        RISK.icon(BOOK, "异常核对")
                             .field("待补款", status.blocked() + " 笔")
                             .field("待核对", status.uncertain() + " 份")
                             .description("核对请用 /hotcoco market audit")
                             .build())
                     .button(32,
-                        icon(SPYGLASS, "管理下架")
+                        RISK.icon(SPYGLASS, "管理下架")
                             .description("打开商品详情，选择右下角管理下架")
                             .description("原物退给卖家，已有出价退给买家")
                             .left("前往市场", this::home)
@@ -152,28 +159,12 @@ final class PersonalMenus extends Menu {
                 default -> GOLD_NUGGET;
             };
             String value = field.display.apply(current);
-            var button = UiButton.of(material, switch (field) {
-                case MODE -> "⇔";
-                case FIXED -> "⊡";
-                case BASE -> "⌊";
-                case STEP -> "∑";
-                case CAP -> "⌈";
-                case SALES -> "≡";
-                case WINDOW -> "◷";
-                case MAX_LISTINGS -> "▥";
-                case HOURS -> "◴";
-                case AUCTIONS -> "⏻";
-                case BID_STEP -> "∧";
-                case PUBLISH_FEE -> "＋";
-                case RENEW_FEE -> "↻";
-                case FIXED_HOURS -> "⌚";
-                default -> "✦";
-            }, field.title);
+            var button = settingRole(field).icon(material, field.title);
             switch (field) {
                 case PUBLISH_FEE -> button.field("当前", gold(current.publishFee()));
                 case RENEW_FEE -> button.field("当前", gold(current.renewFee()));
                 case BID_STEP -> button.field("当前", gold(current.step()));
-                default -> button.field("当前", value);
+                default -> button.field("当前", settingValue(field, value));
             }
             if (toggle)
                 button.left(
@@ -188,11 +179,27 @@ final class PersonalMenus extends Menu {
         open(p, menu, "admin");
     }
 
+    private static MarketStyle.Role settingRole(RuleEditor.Setting field) {
+        return switch (field) {
+            case SALES, WINDOW, PARTNERS, MAX_LISTINGS, HOURS, AUCTIONS, FIXED_HOURS -> NAV;
+            default -> PRICE;
+        };
+    }
+
+    private static Component settingValue(RuleEditor.Setting field, String value) {
+        return switch (field) {
+            case FIXED, BASE, STEP, CAP -> Component.text(value + "%", MarketStyle.MONEY);
+            case BID_STEP, PUBLISH_FEE, RENEW_FEE, CREATE, RENAME -> Component.text(value, MarketStyle.MONEY);
+            case AUCTIONS -> Component.text(value, "开启".equals(value) ? MarketStyle.GOOD : MarketStyle.WARN);
+            default -> Component.text(value, MarketStyle.VALUE);
+        };
+    }
+
     private void apply(Player p, RuleEditor.Change change) {
         var field = change.setting();
-        var subject = icon(COMPARATOR, field.title)
-                          .field("原设置", field.display.apply(change.before()))
-                          .field("新设置", change.label())
+        var subject = settingRole(field).icon(COMPARATOR, field.title)
+                          .field("原设置", settingValue(field, field.display.apply(change.before())))
+                          .field("新设置", settingValue(field, change.label()))
                           .description("写入配置文件，重启后保留")
                           .build();
         confirm(p, "确认修改规则", subject, "admin", this::settings, who -> {

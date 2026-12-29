@@ -30,7 +30,7 @@ class MarketUiTest {
     @Test void categoriesAreUniqueAndOrdered() {
         assertEquals(List.of(BLOCK, GEAR, FOOD, MINERAL, MAGIC, REDSTONE, STORAGE),
             MarketFilters.GRID.stream().map(MarketFilters.Choice::type).toList());
-        assertEquals(7, MarketFilters.GRID.stream().map(MarketFilters.Choice::symbol).distinct().count());
+        assertEquals(7, MarketFilters.GRID.stream().map(MarketFilters.Choice::icon).distinct().count());
         assertEquals(MAGIC, ItemNames.classify("ENCHANTED_BOOK",false,false,false));
         assertEquals(MAGIC, ItemNames.classify("ENCHANTING_TABLE",false,false,true));
         assertEquals(REDSTONE, ItemNames.classify("REPEATER",false,false,true));

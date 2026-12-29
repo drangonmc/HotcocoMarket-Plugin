@@ -2,6 +2,7 @@ package cn.hotcoco.market;
 
 import cn.hotcoco.api.command.HelpTopic;
 import cn.hotcoco.api.command.HotcocoCommand;
+import static cn.hotcoco.market.MarketStyle.Role.*;
 import cn.hotcoco.api.ui.*;
 import org.bukkit.Material;
 import org.bukkit.command.CommandSender;
@@ -180,8 +181,13 @@ final class MarketCommands extends Menu implements HotcocoCommand {
             reply(sender, operation.get().thenApply(v -> title + "已处理，请查看市场状态。"));
         };
         if (sender instanceof Player p)
-            confirm(p, title, icon(Material.COMPARATOR, title).description(detail).build(), "admin",
-                app.personal::admin, x -> apply.run());
+            confirm(p, title, (switch (title) {
+                case "恢复营业" -> ACTION;
+                case "重新入账" -> PRICE;
+                case "重读配置" -> NAV;
+                default -> RISK;
+            }).icon(Material.COMPARATOR, title).description(detail).build(), "admin",
+                app.personal::admin, x -> { x.closeInventory(); apply.run(); });
         else if (sender instanceof ConsoleCommandSender && approved)
             apply.run();
         else

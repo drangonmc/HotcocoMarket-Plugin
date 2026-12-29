@@ -2,7 +2,7 @@ package cn.hotcoco.market;
 
 import cn.hotcoco.api.ui.*;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
+import static cn.hotcoco.market.MarketStyle.Role.*;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -22,53 +22,15 @@ abstract class Menu {
     Rules rules() { return app.db.rules; }
     String money(long value) { return rules().money(value); }
     void home(Player player) { app.browse.home(player); }
-    static UiButton.Builder icon(Material icon, String label) {
-        String mark = switch (label) {
-            case "个人中心" -> "☺";
-            case "个人资料" -> "✎";
-            case "我的在售" -> "⚐";
-            case "我的竞拍" -> "⚔";
-            case "我的商铺" -> "〒";
-            case "上架物品" -> "↑";
-            case "领取箱" -> "⬇";
-            case "交易记录" -> "☰";
-            case "出售方式" -> "⇄";
-            case "整份售价" -> "$";
-            case "起拍总价" -> "⚖";
-            case "核对并上架" -> "☑";
-            case "调整总价" -> "↕";
-            case "限时拍卖" -> "⌛";
-            case "参与竞拍" -> "⚡";
-            case "整份购买" -> "✔";
-            case "累计买入" -> "↙";
-            case "累计售出" -> "↗";
-            case "物品概览" -> "▦";
-            case "市场管理" -> "⚙";
-            case "营业中", "暂停新交易" -> "☀";
-            case "恢复营业" -> "▷";
-            case "更新市场规则" -> "↻";
-            case "仅对新操作生效" -> "※";
-            case "前一组" -> "⏪";
-            case "后一组" -> "⏩";
-            case "新单税率" -> "%";
-            case "重载设置" -> "⟲";
-            case "异常核对" -> "⚠";
-            case "管理下架" -> "☒";
-            case "刷新市场", "刷新列表" -> "↻";
-            case "固定拍卖时长" -> "⌚";
-            default -> "✧";
-        };
-        return UiButton.of(icon, mark, label);
-    }
-    Component gold(long value) { return Component.text(money(value), NamedTextColor.GOLD); }
+    Component gold(long value) { return MarketStyle.money(money(value)); }
     Component titleGold(long value) { return Component.text(money(value), ChestTitle.GOLD); }
 
     static String caption(String title) {
         return title.replace('[', '［').replace(']', '］').replace('§', ' ').strip();
     }
 
-    static UiButton.Builder head(User user, String symbol, String name) {
-        return UiButton.of(Material.PLAYER_HEAD, symbol, name).skin(user.id());
+    static UiButton.Builder head(User user, String name) {
+        return PERSON.icon(Material.PLAYER_HEAD, name).skin(user.id());
     }
 
     static ItemStack glow(Material type, boolean active) {
@@ -83,7 +45,7 @@ abstract class Menu {
     void open(Player p, ChestMenu.Builder menu) { open(p, menu, "use"); }
     void open(Player p, ChestMenu.Builder menu, String permission) {
         var built = menu.access(player -> can(player, permission)).build();
-        app.ui.open(app.plugin, p, built);
+        app.windows.open(p, built);
     }
     void confirm(Player p, String label, UiButton subject, String permission, Consumer<Player> back, Consumer<Player> perform) {
         confirm(p, label, subject, permission, back, perform, Component.text("请核对", ChestTitle.RED));
@@ -92,7 +54,7 @@ abstract class Menu {
                  Component status) {
         var menu = new Confirmation(app.skin.title(p, ChestTitle.of("⚠", label, status), 3), subject, back, this::home,
             who -> can(who, permission), who -> safe(who, () -> perform.accept(who)), back).menu();
-        app.ui.open(app.plugin, p, menu);
+        app.windows.open(p, menu);
     }
     void ask(Player p, String title, String current, Consumer<Player> back, BiConsumer<Player, String> action) {
         app.input.open(p, title, "value", title, current, "use", back, action);
@@ -105,10 +67,11 @@ abstract class Menu {
         }
     }
     <T> void await(Player p, CompletableFuture<T> task, Consumer<T> next) {
+        var origin = app.windows.origin(p);
         task.whenComplete((value, error) -> app.plugin.later(p, () -> safe(p, () -> {
             if (error != null)
                 app.plugin.problem(p, error);
-            else if (can(p, "use"))
+            else if (origin.getAsBoolean() && can(p, "use"))
                 next.accept(value);
         })));
     }
@@ -119,7 +82,7 @@ abstract class Menu {
         });
     }
 
-    // 112 条及以下由 0.6.0 在原窗口翻页。更大的列表按 28 条查询，仍只在同一对角落放可用导航。
+    // 112 条及以下在原窗口翻页。更大的列表按 28 条查询，仍只在同一对角落放可用导航。
     void sections(ChestMenu.Builder menu, Window<?> rows, BiConsumer<Player, Integer> select) {
         if (rows.total() <= Window.SIZE) return;
         int last = (rows.total() - 1) / 28;
@@ -128,14 +91,35 @@ abstract class Menu {
             int next = page + (forward ? 1 : -1);
             if (next < 0 || next > last) continue;
             int end = forward ? last : 0;
-            String hint = "前往第 " + (next + 1) + " 页";
-            Consumer<Player> turn = who -> select.accept(who, next * 28);
-            menu.button(forward ? 53 : 45, UiButton.of(Material.ARROW, forward ? "▶" : "◀",
-                    forward ? "下一页" : "上一页", UiTone.PAGE)
-                .badge((page + 1) + " / " + (last + 1))
-                .on(UiClick.LEFT, hint, UiSound.PAGE, turn).on(UiClick.RIGHT, hint, UiSound.PAGE, turn)
-                .on(UiClick.SHIFT_LEFT, forward ? "直达末页" : "直达首页", UiSound.PAGE,
-                    who -> select.accept(who, end * 28)).build());
+            menu.button(forward ? 53 : 45, pageButton(forward, page + 1, last + 1, next + 1,
+                rows.start(), rows.start() + rows.items().size(), rows.total(),
+                who -> select.accept(who, next * 28), who -> select.accept(who, end * 28)));
+        }
+    }
+
+    static UiButton pageButton(boolean forward, int page, int pages, int target, int start, int end, int count,
+                               Consumer<Player> turn, Consumer<Player> jump) {
+        String hint = "前往第 " + target + " 页";
+        return NAV.icon(forward ? Arrows.NEXT : Arrows.PREV, forward ? "下一页" : "上一页")
+            .badge("[" + page + " / " + pages + " 页]")
+            .field("展示范围", (start + 1) + " - " + end + " / 共 " + count + " 条")
+            .on(UiClick.LEFT, hint, UiSound.PAGE, turn).on(UiClick.RIGHT, hint, UiSound.PAGE, turn)
+            .on(UiClick.SHIFT_LEFT, forward ? "直达末页" : "直达首页", UiSound.PAGE, jump).build();
+    }
+
+    // 使用与前置相同的两枚方向头颅，不做在线皮肤查询。
+    private static final class Arrows {
+        static final ItemStack PREV = arrow("1dbeb0fbc5e6601fe504702caffdaac0e8ea19e11bcadfbee0d18c89f46bc1fd");
+        static final ItemStack NEXT = arrow("eb9cecc21d670c1ff2778176225e2850e2ee2f7cf5413bb15667d98dbb3cf8b5");
+        private static ItemStack arrow(String hash) {
+            var raw = "{\"textures\":{\"SKIN\":{\"url\":\"http://textures.minecraft.net/texture/" + hash + "\"}}}";
+            var bytes = raw.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            var profile = org.bukkit.Bukkit.createProfileExact(java.util.UUID.nameUUIDFromBytes(bytes), null);
+            profile.setProperty(new com.destroystokyo.paper.profile.ProfileProperty("textures",
+                java.util.Base64.getEncoder().encodeToString(bytes)));
+            var item = new ItemStack(Material.PLAYER_HEAD);
+            item.editMeta(org.bukkit.inventory.meta.SkullMeta.class, meta -> meta.setPlayerProfile(profile));
+            return item;
         }
     }
 }
